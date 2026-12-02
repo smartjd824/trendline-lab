@@ -26,6 +26,7 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 SLIP = 1.0
 STOP_SLIP = 1.0
+M200_TOL = 0.0   # 200일선 10봉 변화가 이 값(%) 이상이면 '평평 또는 상승' (12-02 비교: −0.05%·−0.10%로 넓히면 1회 성적이 떨어져 0% 유지)
 KST_OFFSET = 9 * 3600
 
 FUTURES: list[dict[str, Any]] = [
@@ -245,11 +246,11 @@ def run_rules(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     ts = d["ts_utc"].to_numpy(np.int64)
     s20p = np.r_[np.nan, s20[:-1]]
     ok = np.isfinite(ma200) & np.isfinite(s20) & np.isfinite(s20p) & np.isfinite(rsi) & np.isfinite(m200)
-    buy = ok & (s20p <= 0) & (s20 > 0) & (c > ma200) & (m200 >= 0) & (rsi >= 50)
+    buy = ok & (s20p <= 0) & (s20 > 0) & (c > ma200) & (m200 >= M200_TOL) & (rsi >= 50)
     cp = np.r_[np.nan, c[:-1]]
     NEAR = 0.05
     # 임박 조건 (보유 상태에 따라 하나만 사용)
-    near_buy = ok & (c > ma200) & (m200 >= 0) & (s20 < 0) & (s20 > -NEAR) & (s20 > s20p) & (rsi >= 45)
+    near_buy = ok & (c > ma200) & (m200 >= M200_TOL) & (s20 < 0) & (s20 > -NEAR) & (s20 > s20p) & (rsi >= 45)
     near_sell = ok & (s20 > 0) & (s20 < NEAR) & (s20 < s20p)
     near_rest = ok & (c > ma200) & ((c - ma200) < 0.5 * atr) & (c < cp)
     was_near = {"BUY_NEAR": False, "SELL_NEAR": False, "REST_NEAR": False}
