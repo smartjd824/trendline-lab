@@ -25,6 +25,7 @@ from pathlib import Path
 import httpx
 
 from futures_engine.engine import FUTURES, analyze_symbol
+from futures_engine import paper
 from futures_engine.extras import (decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd,
                                    position_line, upcoming)
 
@@ -194,13 +195,24 @@ def main() -> int:
         for e in fresh:
             new_events.append((summ, e))
 
+    # 가상 매매: 체결 시각(알림 + 10분)이 지난 건을 1분봉으로 확정
+    spec_by_code = {f["code"]: f for f in FUTURES}
+    paper_msgs = paper.resolve(state, store, spec_by_code, now_ts)
+
     # 보낼지 결정
     pending = state.setdefault("pending", [])
     msgs = []
     for r in replies:
         msgs.append(r)
     if new_events:
-        lines = [fmt_event(s, e, positions, econ_soon) for s, e in new_events]
+        lines = []
+        for s, e in new_events:
+            ln = fmt_event(s, e, positions, econ_soon)
+            if e["kind"] in paper.SELL_KINDS:
+                pl = paper.open_line(state, s)
+                if pl:
+                    ln += "\n   " + pl
+            lines.append(ln)
         if night["allowed"]:
             msgs.append("⚡ <b>선물 알림 (1시간봉)</b>\n\n" + "\n\n".join(lines))
         else:
@@ -220,9 +232,13 @@ def main() -> int:
         args.force_summary = True
     # 매일 현황 요약은 보내지 않음 (신호·임박 때만 알림). 수동 실행에서 요청할 때만 보냄
     morning_due = False
+    if paper_msgs:
+        (msgs if night["allowed"] else pending).extend(paper_msgs)
+    flushed = False
     if pending and night["allowed"]:
         msgs.append("🌙 <b>밤사이 선물 신호</b> (00~07시)\n\n" + "\n\n".join(pending))
         state["pending"] = []
+        flushed = True
     if (morning_due or args.force_summary) and summaries:
         body = "\n".join(fmt_state(s) + (("\n   " + position_line(s, positions[s["code"]])) if s["code"] in positions else "") for s in summaries)
         nxt = upcoming(cal, now_ts, 72)
@@ -234,6 +250,10 @@ def main() -> int:
     if sent_ok:
         for s, e in new_events:
             last_ts[s["symbol"]] = max(int(last_ts.get(s["symbol"], 0)), e["ts"])
+        if flushed:
+            paper.mark_sent(state, now_ts)   # 밤사이 보류했다가 지금 보낸 신호 → 지금 기준 10분 뒤 체결
+        if new_events:
+            paper.queue_actions(state, new_events, now_ts if night["allowed"] else None)
 
     bot_user = ""
     if token:
@@ -257,6 +277,7 @@ def main() -> int:
     calendar_week = [dict(time_kst=fmt_event_time(x["ts"]), ts=x["ts"], ko=x["ko"], title=x["title"], impact=x["impact"])
                      for x in cal if now_ts - 6 * 3600 <= x["ts"] <= now_ts + 8 * 86400]
     latest = dict(updated_kst=now.strftime("%Y-%m-%d %H:%M"), items=summaries, errors=errors, live=live_total, calendar=calendar_week,
+                  paper=paper.summary(state),
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",

@@ -1441,3 +1441,13 @@ body.chart-focus-mode { overflow: hidden; }
 .fut-pos-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .fut-pos-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
 .fut-pos-row .btn { text-decoration: none; }
+
+/* 진짜 전체화면일 때 (브라우저 전체화면 API) */
+.chart-main:fullscreen, .fut-chart-card:fullscreen {
+  width: 100vw; height: 100vh; max-width: none; margin: 0; border-radius: 0;
+  background: var(--bg); overflow: hidden;
+}
+.chart-main:-webkit-full-screen, .fut-chart-card:-webkit-full-screen {
+  width: 100vw; height: 100vh; background: var(--bg);
+}
+.fut-chart-card:fullscreen .fut-chart { flex: 1; height: auto; min-height: 0; }

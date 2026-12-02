@@ -1335,13 +1335,42 @@ function setupFocusPicker() {
   });
 }
 
-function setChartFocus(on) {
+// ==================== 진짜 전체화면 (모니터 전체) ====================
+function fsElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+function enterFullscreen(el) {
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return false;          // 아이폰 사파리 등: 창 안 크게 보기로 대신
+  try {
+    const r = req.call(el);
+    if (r && r.catch) r.catch(() => {});
+    return true;
+  } catch { return false; }
+}
+function exitFullscreen() {
+  if (!fsElement()) return;
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  try { const r = ex && ex.call(document); if (r && r.catch) r.catch(() => {}); } catch {}
+}
+// Esc 등으로 브라우저가 전체화면을 끝내면 크게 보기 상태도 같이 해제
+["fullscreenchange", "webkitfullscreenchange"].forEach((evt) =>
+  document.addEventListener(evt, () => {
+    if (fsElement()) return;
+    if (typeof isChartFocus === "function" && isChartFocus()) setChartFocus(false, true);
+    if (typeof futIsFocus === "function" && futIsFocus()) futSetFocus(false, true);
+  })
+);
+
+function setChartFocus(on, fromFsEvent = false) {
   const main = document.querySelector(".chart-main");
   if (!main) return;
   main.classList.toggle("focus", on);
   document.body.classList.toggle("chart-focus-mode", on);
+  if (on) enterFullscreen(main);
+  else if (!fromFsEvent) exitFullscreen();
   if (!on) { main.classList.remove("hide-tools"); openFocusPicker(false); }
-  $("chartFocusBtn").textContent = on ? "✕ 크게 보기 닫기" : "⛶ 차트 크게 보기";
+  $("chartFocusBtn").textContent = on ? "✕ 전체화면 닫기" : "⛶ 차트 전체화면";
   $("focusToolsBtn").textContent = main.classList.contains("hide-tools") ? "⚙ 설정 보이기" : "⚙ 설정 숨기기";
   updateFocusLabel();
   // 크기가 바뀐 뒤 다시 맞춤
@@ -2817,7 +2846,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>`;
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2826,6 +2855,24 @@ function renderFutExtras() {
     : `<div class="muted">이번 주 남은 주요 지표가 없습니다. 새 주 일정은 일요일에 올라옵니다.</div>`;
   renderFutCalc();
   renderFutPositions();
+}
+
+function futPaperHtml(pp) {
+  if (!pp) return "";
+  const names = Object.fromEntries((fut.data.items || []).map((x) => [x.code, x]));
+  const openRows = Object.entries(pp.open || {}).map(([code, o]) => {
+    const it = names[code];
+    if (!it) return "";
+    const usd = (it.price - o.entry) / it.tick * it.micro_tick_value * o.units;
+    return `<tr><td>${it.icon} ${escHtml(it.name)}</td><td>보유 ${o.units}계약</td><td>${o.entry_kst} @ ${Number(o.entry).toLocaleString()}</td><td class="num ${usd >= 0 ? "pos" : "neg"}">${usd >= 0 ? "+" : ""}$${Math.round(usd).toLocaleString()}</td></tr>`;
+  }).join("");
+  const closedRows = (pp.closed || []).slice(0, 10).map((c) =>
+    `<tr><td>${c.icon} ${escHtml(c.name)}</td><td>${escHtml(c.kind)} ${c.qty}계약</td><td>${c.entry_kst} ${Number(c.entry).toLocaleString()} → ${c.exit_kst} ${Number(c.exit).toLocaleString()}</td><td class="num ${c.usd >= 0 ? "pos" : "neg"}">${c.usd >= 0 ? "+" : ""}$${Math.round(c.usd).toLocaleString()}</td></tr>`).join("");
+  return `
+    <div class="fut-paper">
+      <div class="fut-bt" style="margin-top:12px">📒 <b>가상 매매</b> (알림 받고 10분 뒤 체결 가정 · 마이크로) — 확정 <b>${pp.n}건</b> · 누적 <b class="${pp.total_usd >= 0 ? "pos" : "neg"}">${pp.total_usd >= 0 ? "+" : ""}$${Number(pp.total_usd).toLocaleString()}</b>${pp.n ? ` · 이익 ${pp.wins}건` : ""}${pp.queued ? ` · 체결 대기 ${pp.queued}건` : ""}</div>
+      ${openRows || closedRows ? `<table class="data-table"><tbody>${openRows}${closedRows}</tbody></table>` : `<div class="muted">아직 가상 매매가 없습니다. 다음 매수 신호부터 기록됩니다.</div>`}
+    </div>`;
 }
 
 function renderFutCalc() {
@@ -2967,10 +3014,13 @@ function futApplyRange() {
 function futIsFocus() {
   return $("futChartCard")?.classList.contains("focus");
 }
-function futSetFocus(on) {
-  $("futChartCard").classList.toggle("focus", on);
+function futSetFocus(on, fromFsEvent = false) {
+  const card = $("futChartCard");
+  card.classList.toggle("focus", on);
   document.body.classList.toggle("chart-focus-mode", on);
-  $("futFocusBtn").textContent = on ? "✕ 닫기" : "⛶ 크게 보기";
+  if (on) enterFullscreen(card);
+  else if (!fromFsEvent) exitFullscreen();
+  $("futFocusBtn").textContent = on ? "✕ 전체화면 닫기" : "⛶ 전체화면";
   setTimeout(futApplyRange, 80);
 }
 
