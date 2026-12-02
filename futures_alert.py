@@ -41,7 +41,12 @@ KST = timezone(timedelta(hours=9))
 QUIET_START, QUIET_END = 0, 7
 SITE_URL = os.environ.get("SITE_URL", "https://smartjd824.github.io/trendline-lab/")
 KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HALF": "🟡 절반 매도 신호", "SELL_ALL": "🟡 전부 매도 신호",
-             "SELL_NEAR": "🟧 매도 임박", "SELL_REST": "🔴 나머지 매도 신호", "REST_NEAR": "🟥 나머지 매도 임박", "STOP": "⛔ 손절 (매도)"}
+             "SELL_NEAR": "🟧 매도 임박", "SELL_REST": "🔴 나머지 매도 신호", "REST_NEAR": "🟥 나머지 매도 임박", "STOP": "⛔ 손절 (매도)",
+             "L_BUY_NEAR": "🪜🟩 사다리 매수 임박", "L_BUY": "🪜🟢 사다리 매수 신호", "L_SELL_NEAR": "🪜🟧 사다리 매도 임박",
+             "L_SELL": "🪜🔴 사다리 매도 신호", "L_STOP": "🪜⛔ 사다리 비상 손절",
+             "R_BUY_NEAR": "🔄🟩 120선 회복 매수 임박", "R_BUY": "🔄🟢 120선 회복 매수 신호", "R_SELL_NEAR": "🔄🟧 120선 회복 매도 임박",
+             "R_SELL": "🔄🔴 120선 회복 매도 신호", "R_STOP": "🔄⛔ 120선 회복 비상 손절"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim"}
 
 
 def tg(method: str, token: str, **params):
@@ -134,6 +139,7 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
         txt += f"\n   손절 기준 1계약 위험: 마이크로 약 ${s['risk_micro']:,} · 표준 약 ${s['risk_std']:,}"
     if positions and s["code"] in positions:
         txt += "\n   " + position_line(s, positions[s["code"]])
+    econ = [x for x in (econ or []) if "Crude" not in x["title"] or s["code"] == "CL"]
     if econ:
         txt += "\n   ⚠️ 곧 발표: " + ", ".join(f"{x['ko']} {fmt_event_time(x['ts'])}" for x in econ[:3]) + " — 발표 전후 급변동 주의"
     return txt
@@ -186,18 +192,24 @@ def main() -> int:
         rolls_all[spec["symbol"]] = [r for r in rolls if r.get("method") == "exact"]
         summaries.append(summ)
         (out / f"chart_{spec['code']}.json").write_text(json.dumps(charts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        prev = int(last_ts.get(spec["symbol"], 0))
-        if first_run:
-            # 처음 실행이면 과거 신호는 보내지 않고 기준점만 잡음
-            last_ts[spec["symbol"]] = max([e["ts"] for e in events] + [0])
-            continue
-        fresh = [e for e in events if e["ts"] > prev]
-        for e in fresh:
-            new_events.append((summ, e))
+        # 전략별 중복 방지 기준점 (기울기 = 종목 기호, 사다리 = '종목|ladder')
+        groups = [(spec["symbol"], [e for e in events if not e.get("strategy")])] + \
+            [(spec["symbol"] + suf, [e for e in events if e.get("strategy") == nm]) for nm, suf in STRAT_SUFFIX.items()]
+        for strat_key, evs in groups:
+            if not evs and strat_key not in last_ts:
+                continue
+            if first_run or strat_key not in last_ts:
+                # 처음 보는 전략이면 과거 신호는 보내지 않고 기준점만 잡음
+                last_ts[strat_key] = max([e["ts"] for e in evs] + [0])
+                continue
+            prev = int(last_ts[strat_key])
+            for e in evs:
+                if e["ts"] > prev:
+                    new_events.append((summ, e))
 
     # 가상 매매: 체결 시각(알림 + 10분)이 지난 건을 1분봉으로 확정
     spec_by_code = {f["code"]: f for f in FUTURES}
-    paper_msgs = paper.resolve(state, store, spec_by_code, now_ts)
+    paper_msgs = [m for key in paper.BOOKS for m in paper.resolve(state, store, spec_by_code, now_ts, key)]
 
     # 보낼지 결정
     pending = state.setdefault("pending", [])
@@ -209,7 +221,7 @@ def main() -> int:
         for s, e in new_events:
             ln = fmt_event(s, e, positions, econ_soon)
             if e["kind"] in paper.SELL_KINDS:
-                pl = paper.open_line(state, s)
+                pl = paper.open_line(state, s, paper.book_of(e["kind"]))
                 if pl:
                     ln += "\n   " + pl
             lines.append(ln)
@@ -249,7 +261,8 @@ def main() -> int:
     sent_ok = all(send(token, chat, m, args.dry_run) for m in msgs) if msgs else True
     if sent_ok:
         for s, e in new_events:
-            last_ts[s["symbol"]] = max(int(last_ts.get(s["symbol"], 0)), e["ts"])
+            k_ = s["symbol"] + STRAT_SUFFIX.get(e.get("strategy") or "", "")
+            last_ts[k_] = max(int(last_ts.get(k_, 0)), e["ts"])
         if flushed:
             paper.mark_sent(state, now_ts)   # 밤사이 보류했다가 지금 보낸 신호 → 지금 기준 10분 뒤 체결
         if new_events:
@@ -259,6 +272,14 @@ def main() -> int:
     if token:
         me = tg("getMe", token)
         bot_user = (me.get("result") or {}).get("username", "") if me.get("ok") else ""
+    for nm, tk in (("ladder", "_ladder_trades"), ("reclaim", "_reclaim_trades")):
+        since = int(state.setdefault(f"{nm}_since", now_ts))
+        for s in summaries:
+            lt = [t for t in s.pop(tk, []) if t["entry_ts"] >= since]
+            if nm in s:
+                u = [t["micro"] for t in lt]
+                s[nm]["live"] = dict(since=datetime.fromtimestamp(since, KST).strftime("%Y-%m-%d %H:%M"), n=len(lt),
+                                     win=round(sum(x > 0 for x in u) / len(u) * 100) if u else None, micro_total=round(sum(u), 1))
     live_all = []
     for s in summaries:
         trades = [t for t in s.pop("_trades_all", []) if t["entry_ts"] >= live_since]
@@ -277,7 +298,8 @@ def main() -> int:
     calendar_week = [dict(time_kst=fmt_event_time(x["ts"]), ts=x["ts"], ko=x["ko"], title=x["title"], impact=x["impact"])
                      for x in cal if now_ts - 6 * 3600 <= x["ts"] <= now_ts + 8 * 86400]
     latest = dict(updated_kst=now.strftime("%Y-%m-%d %H:%M"), items=summaries, errors=errors, live=live_total, calendar=calendar_week,
-                  paper=paper.summary(state),
+                  paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
+                  paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM),
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",

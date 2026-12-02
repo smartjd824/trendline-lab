@@ -1,7 +1,8 @@
-"""가상 매매: '알림을 받고 10분 뒤에 샀다/팔았다'고 가정한 기록.
+"""가상 매매: '알림을 받고 10분 뒤에 샀다/팔았다'고 가정한 기록 — 전략별로 따로 기록.
 
 - 체결가: 알림이 실제로 나간 시각 + 10분의 1분봉 시가 (1분봉은 매 실행 때 저장되는 원래 가격)
-- 계약: 금·나스닥 = 마이크로 2계약(절반 매도 구조), 크루드 오일 = 마이크로 1계약
+- 기울기 전략(BOOK_SLOPE): 금·나스닥 = 마이크로 2계약(절반 매도 구조), 크루드 오일 = 1계약
+- 사다리 전략(BOOK_LADDER, 금): 마이크로 1계약
 - 비용: 진입·청산 각 1틱 미끄러짐 + 마이크로 왕복 수수료 (손절은 1틱 더)
 """
 
@@ -15,28 +16,39 @@ import pandas as pd
 
 KST = timezone(timedelta(hours=9))
 DELAY = 600   # 10분
-BUY_KINDS = ("BUY",)
-SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP")
+BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM = "paper", "paper_ladder", "paper_reclaim"
+BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM)
+BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략"}
+BUY_KINDS = ("BUY", "L_BUY", "R_BUY")
+SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP")
+CLOSE_UNITS = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"],
+               "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"]}
+LABEL = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절",
+         "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절"}
 
 
-def book(state: dict) -> dict:
-    return state.setdefault("paper", {"open": {}, "closed": [], "queue": []})
+def book_of(kind: str) -> str:
+    return BOOK_LADDER if kind.startswith("L_") else BOOK_RECLAIM if kind.startswith("R_") else BOOK_SLOPE
+
+
+def book(state: dict, key: str = BOOK_SLOPE) -> dict:
+    return state.setdefault(key, {"open": {}, "closed": [], "queue": []})
 
 
 def queue_actions(state: dict, items: list[tuple[dict, dict]], send_ts: int | None) -> None:
-    """보낸(또는 밤이라 보류된) 매수·매도 신호를 가상 체결 대기열에 넣음. send_ts=None이면 보낼 때 채움."""
-    q = book(state)["queue"]
+    """보낸(또는 밤이라 보류된) 매수·매도 신호를 해당 전략의 가상 체결 대기열에 넣음. send_ts=None이면 보낼 때 채움."""
     for s, e in items:
         if e["kind"] in BUY_KINDS or e["kind"] in SELL_KINDS:
-            q.append(dict(code=s["code"], kind=e["kind"], signal_ts=e["ts"], bar_kst=e["bar_kst"],
-                          atr=(e["price"] - e["pullback"]) / 0.25 if e.get("pullback") else None,
-                          send_ts=send_ts))
+            book(state, book_of(e["kind"]))["queue"].append(
+                dict(code=s["code"], kind=e["kind"], signal_ts=e["ts"], bar_kst=e["bar_kst"],
+                     atr=(e["price"] - e["pullback"]) / 0.25 if e.get("pullback") else e.get("atr"), send_ts=send_ts))
 
 
 def mark_sent(state: dict, send_ts: int) -> None:
-    for a in book(state)["queue"]:
-        if a.get("send_ts") is None:
-            a["send_ts"] = send_ts
+    for key in BOOKS:
+        for a in book(state, key)["queue"]:
+            if a.get("send_ts") is None:
+                a["send_ts"] = send_ts
 
 
 def _fill_price(store: Path, symbol: str, ts: int) -> tuple[float, int] | None:
@@ -51,9 +63,9 @@ def _fill_price(store: Path, symbol: str, ts: int) -> tuple[float, int] | None:
     return float(r["open"]), int(r["ts_utc"])
 
 
-def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int) -> list[str]:
+def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: str = BOOK_SLOPE) -> list[str]:
     """체결 시각(보낸 시각+10분)이 지난 대기 건을 1분봉으로 체결. 확정된 매도 결과 문구를 돌려줌."""
-    b = book(state)
+    b = book(state, key)
     msgs = []
     keep = []
     blocked: set[str] = set()   # 앞선 건이 아직 체결 안 됐으면 같은 종목 뒤 건도 기다림 (순서 유지)
@@ -74,24 +86,23 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int) -> li
         if a["kind"] in BUY_KINDS:
             if pos:   # 이미 가상 보유 중이면 무시
                 continue
-            units = ["A", "B"] if spec["exit_mode"] == "half" else ["A"]
+            units = ["A"] if key != BOOK_SLOPE or spec["exit_mode"] != "half" else ["A", "B"]
             risk = 1.5 * a["atr"] if a.get("atr") else None
             b["open"][a["code"]] = dict(entry=px, entry_kst=fill_kst, units=units, risk=risk, signal_kst=a["bar_kst"])
             continue
         if not pos:
             continue
-        close_units = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"]}[a["kind"]]
-        closing = [u for u in pos["units"] if u in close_units]
+        closing = [u for u in pos["units"] if u in CLOSE_UNITS[a["kind"]]]
         if not closing:
             continue
         tick, mtv = spec["tick"], spec["micro_tick_value"]
-        slip = 2 + (1 if a["kind"] == "STOP" else 0)
+        slip = 2 + (1 if a["kind"] in ("STOP", "L_STOP", "R_STOP") else 0)
         per = ((px - pos["entry"]) / tick - slip) * mtv - spec["comm_micro"]
         usd = per * len(closing)
         r = ((px - pos["entry"]) / pos["risk"]) if pos.get("risk") else None
         pos["units"] = [u for u in pos["units"] if u not in closing]
-        label = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절"}[a["kind"]]
-        rec = dict(code=a["code"], name=spec["name"], icon=spec["icon"], micro=spec["micro"], kind=label,
+        label = LABEL[a["kind"]]
+        rec = dict(code=a["code"], name=spec["name"], icon=spec["icon"], micro=spec["micro"], kind=label, strategy=BOOK_LABEL[key],
                    entry=round(pos["entry"], spec["decimals"]), exit=round(px, spec["decimals"]),
                    entry_kst=pos["entry_kst"], exit_kst=fill_kst, qty=len(closing),
                    usd=round(usd, 1), r=round(r, 2) if r is not None else None)
@@ -101,18 +112,18 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int) -> li
         tot = sum(x["usd"] for x in b["closed"])
         wins = sum(1 for x in b["closed"] if x["usd"] > 0)
         msgs.append(
-            f"📒 <b>가상 매매 결과</b> (신호 받고 10분 뒤 체결 가정)\n"
+            f"📒 <b>가상 매매 결과 · {BOOK_LABEL[key]}</b> (신호 받고 10분 뒤 체결 가정)\n"
             f"{spec['icon']} <b>{spec['name']}</b> {label} · {spec['micro']} {len(closing)}계약\n"
             f"   매수 {pos['entry']:,.{spec['decimals']}f} ({pos['entry_kst']}) → 매도 {px:,.{spec['decimals']}f} ({fill_kst})\n"
             f"   이번 손익 <b>{'+' if usd >= 0 else ''}${usd:,.0f}</b>" + (f" ({'+' if r >= 0 else ''}{r:.2f}R)" if r is not None else "") + "\n"
-            f"   누적 가상 손익 <b>{'+' if tot >= 0 else ''}${tot:,.0f}</b> · {len(b['closed'])}건 중 이익 {wins}건")
+            f"   이 전략 누적 가상 손익 <b>{'+' if tot >= 0 else ''}${tot:,.0f}</b> · {len(b['closed'])}건 중 이익 {wins}건")
     b["queue"] = keep
     return msgs
 
 
-def open_line(state: dict, s: dict) -> str | None:
+def open_line(state: dict, s: dict, key: str = BOOK_SLOPE) -> str | None:
     """매도 알림에 붙일 '가상 보유 손익 (현재가 기준)' 한 줄."""
-    pos = book(state)["open"].get(s["code"])
+    pos = book(state, key)["open"].get(s["code"])
     if not pos:
         return None
     n = len(pos["units"])
@@ -121,9 +132,10 @@ def open_line(state: dict, s: dict) -> str | None:
             f"({'+' if usd >= 0 else ''}${usd:,.0f}, 비용 전) · 확정은 이 알림 10분 뒤 가격으로")
 
 
-def summary(state: dict) -> dict[str, Any]:
-    b = book(state)
+def summary(state: dict, key: str = BOOK_SLOPE) -> dict[str, Any]:
+    b = book(state, key)
     tot = sum(x["usd"] for x in b["closed"])
-    return dict(open={k: dict(entry=v["entry"], entry_kst=v["entry_kst"], units=len(v["units"])) for k, v in b["open"].items()},
+    return dict(label=BOOK_LABEL[key],
+                open={k: dict(entry=v["entry"], entry_kst=v["entry_kst"], units=len(v["units"])) for k, v in b["open"].items()},
                 closed=b["closed"][-30:][::-1], total_usd=round(tot, 1), n=len(b["closed"]),
                 wins=sum(1 for x in b["closed"] if x["usd"] > 0), queued=len(b["queue"]))

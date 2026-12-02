@@ -375,6 +375,138 @@ def run_rules(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     return dict(events=events, trades=trades, state=state)
 
 
+# ------------------------------------------------------------------ 사다리 전략 (금 전용, 12-02 연구)
+LADDER_SYMBOLS = ("GC=F",)           # 사다리 전략 (준비+골든크로스 매수) — 금만
+RECLAIM_SYMBOLS = ("NQ=F", "GC=F", "CL=F")   # 120선 회복 전략 — 3종목
+RECLAIM_BELOW, RECLAIM_HOLD = 10, 3   # 120선 아래 10봉 이상 → 돌파 후 3봉 연속 위 마감
+LADDER_LINES = (30, 100, 250)
+LADDER_STOP_ATR = 4.0
+
+
+def run_ladder(df: pd.DataFrame, spec: dict, entry: str = "gc") -> dict[str, Any]:
+    """준비 '주가>5선>40선>20선'(최근 50봉 안) + 20선↗40선 골든크로스 → 다음 봉 시가 매수.
+    매도선 사다리 30→100→250선(정배열이 이어지는 가장 긴 선, 한 번 올라간 단계는 유지),
+    종가 < 기준선이면 다음 봉 시가 매도. 비상 손절 4 ATR. (research_exit_ladder.py)"""
+    d = df[df["complete"]].reset_index(drop=True)
+    o, l, c = (d[k].to_numpy(float) for k in ("open", "low", "close"))
+    atr = d["atr"].to_numpy(float)
+    cs = d["close"]
+    ma = {w: cs.rolling(w, min_periods=w).mean().to_numpy() for w in (5, 20, 40) + LADDER_LINES}
+    ts = d["ts_utc"].to_numpy(np.int64)
+    n = len(c)
+    ok = np.isfinite(ma[40]) & np.isfinite(ma[LADDER_LINES[-1]]) & np.isfinite(atr)
+    setup = ok & (c > ma[5]) & (ma[5] > ma[40]) & (ma[40] > ma[20])
+    recent = pd.Series(setup).rolling(50, min_periods=1).max().shift(1).fillna(0).to_numpy().astype(bool)
+    gc = ok & (np.r_[np.nan, ma[20][:-1]] <= np.r_[np.nan, ma[40][:-1]]) & (ma[20] > ma[40])
+    gap = (ma[40] - ma[20]) / atr
+    gap1 = np.r_[np.nan, gap[:-1]]
+    if entry == "gc":
+        P, LABEL = "L_", "사다리"
+        buy = gc & recent
+        near_buy = ok & recent & (ma[20] < ma[40]) & (gap <= 0.25) & (gap < gap1)
+        buy_txt = "준비(주가>5>40>20) 뒤 20선이 40선 상향 돌파"
+        near_txt = lambda i: f"준비 상태에서 20선이 40선 바로 아래까지 올라옴 (간격 {gap[i]:.2f} ATR) → 넘으면 매수 신호"  # noqa: E731
+    else:
+        # 120선 회복: 120선 아래 RECLAIM_BELOW봉 이상 → 위로 올라온 뒤 RECLAIM_HOLD봉 연속 위 마감
+        P, LABEL = "R_", "120회복"
+        m120 = cs.rolling(120, min_periods=120).mean().to_numpy()
+        above = np.isfinite(m120) & (c > m120)
+        below = np.isfinite(m120) & (c < m120)
+        run_below = pd.Series(below.astype(int)).groupby((~below).cumsum()).cumsum().to_numpy()
+        run_above = pd.Series(above.astype(int)).groupby((~above).cumsum()).cumsum().to_numpy()
+        # 위로 올라오기 직전의 아래 구간 길이
+        prev_below = np.zeros(n, int)
+        for t in range(1, n):
+            prev_below[t] = run_below[t - 1] if above[t] and not above[t - 1] else (prev_below[t - 1] if above[t] else 0)
+        qualified = above & (prev_below >= RECLAIM_BELOW)
+        buy = ok & qualified & (run_above == RECLAIM_HOLD)
+        near_buy = ok & qualified & (run_above >= 1) & (run_above < RECLAIM_HOLD)
+        buy_txt = f"120선 아래 {RECLAIM_BELOW}봉 이상 있다가 올라와 {RECLAIM_HOLD}봉 버팀"
+        near_txt = lambda i: f"120선({m120[i]:,.{spec['decimals']}f}) 회복 중 ({int(run_above[i])}/{RECLAIM_HOLD}봉 버팀) → {RECLAIM_HOLD}봉 버티면 매수 신호"  # noqa: E731
+    lines = [ma[w] for w in LADDER_LINES]
+    tick, tv, mtv = spec["tick"], spec["tick_value"], spec["micro_tick_value"]
+    dec = spec["decimals"]
+    events: list[dict] = []
+    trades: list[dict] = []
+
+    def ev(i, kind, text, price):
+        kind = P + kind
+        e = dict(ts=int(ts[i]), bar_kst=d["time_kst"].iat[i], kind=kind, text=text, price=round(float(price), dec), strategy=LABEL)
+        if kind.endswith("_BUY") and np.isfinite(atr[i]):
+            e["atr"] = float(atr[i])
+        events.append(e)
+
+    pos = None
+    pending_buy = None
+    pending_sell = None
+    was_near_buy = was_near_sell = False
+    i = 260
+    while i < n:
+        if pos is None:
+            if pending_buy is not None:
+                si = pending_buy
+                pending_buy = None
+                a = atr[si]
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - LADDER_STOP_ATR * a, risk=max(1.5 * a, tick * 5), stage=0)
+                was_near_sell = False
+            else:
+                if buy[i]:
+                    pending_buy = i
+                    ev(i, "BUY", f"{buy_txt} → 다음 봉 시가 매수 (비상 손절 {c[i] - LADDER_STOP_ATR * atr[i]:,.{dec}f})", c[i])
+                    was_near_buy = False
+                else:
+                    if near_buy[i] and not was_near_buy:
+                        ev(i, "BUY_NEAR", near_txt(i), c[i])
+                    was_near_buy = bool(near_buy[i])
+                i += 1
+                continue
+        p = pos
+        if pending_sell is not None:
+            px, why = o[i], pending_sell
+            pending_sell = None
+            p["exit"], p["why"], p["xi"] = px, why, i
+        elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
+            px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
+            p["exit"], p["why"], p["xi"] = px, "비상 손절", i
+            ev(i, "STOP", f"비상 손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+        else:
+            st = 0
+            while st + 1 < len(lines) and lines[st][i] >= lines[st + 1][i]:
+                st += 1
+            p["stage"] = max(p["stage"], st)
+            line = lines[p["stage"]][i]
+            if c[i] < line:
+                pending_sell = f"{LADDER_LINES[p['stage']]}선 이탈"
+                ev(i, "SELL", f"종가가 매도 기준선({LADDER_LINES[p['stage']]}선 {line:,.{dec}f}) 아래 → 다음 봉 시가 매도", c[i])
+            else:
+                near = (c[i] - line) / atr[i] <= 0.3 and c[i] < c[i - 1]
+                if near and not was_near_sell:
+                    ev(i, "SELL_NEAR", f"가격이 매도 기준선({LADDER_LINES[p['stage']]}선 {line:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도", c[i])
+                was_near_sell = bool(near)
+        if "exit" in p:
+            raw_ticks = (p["exit"] - p["entry"]) / tick - 2 - (1 if p["why"] == "비상 손절" else 0)
+            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
+                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv),
+                               micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            pos = None
+            if buy[i]:
+                pending_buy = i
+                ev(i, "BUY", f"{buy_txt} → 다음 봉 시가 매수", c[i])
+        i += 1
+    last = n - 1
+    if pos is not None:
+        st_line = lines[pos["stage"]][last]
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=d["time_kst"].iat[pos["ei"]], stop=round(pos["stop"], dec),
+                     stage=f"{LADDER_LINES[pos['stage']]}선 ({pos['stage'] + 1}단계)", line=round(float(st_line), dec),
+                     r_now=round((float(df["close"].iat[-1]) - pos["entry"]) / pos["risk"], 2),
+                     micro_now=round((float(df["close"].iat[-1]) - pos["entry"]) / tick * mtv, 1), pending=pending_sell)
+    elif pending_buy is not None:
+        state = dict(status="매수 신호", note="다음 봉 시가 매수 예정", ref=round(c[pending_buy], dec))
+    else:
+        state = dict(status="없음", setup_recent=bool(recent[last]), gap_atr=round(float(gap[last]), 2) if np.isfinite(gap[last]) else None)
+    return dict(events=events, trades=trades, state=state)
+
+
 def bt_summary(trades: list[dict]) -> dict[str, Any]:
     if not trades:
         return dict(n=0)
@@ -416,7 +548,11 @@ def chart_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, mon
     t0 = t[0]
     mk = {"BUY": ("belowBar", "#00e676", "arrowUp", "매수"), "HALF": ("aboveBar", "#ffd54f", "arrowDown", "절반"),
           "SELL_ALL": ("aboveBar", "#ffd54f", "arrowDown", "매도"), "SELL_REST": ("aboveBar", "#ff5252", "arrowDown", "나머지"),
-          "STOP": ("aboveBar", "#ff1744", "square", "손절")}
+          "STOP": ("aboveBar", "#ff1744", "square", "손절"),
+          "L_BUY": ("belowBar", "#40c4ff", "arrowUp", "사다리 매수"), "L_SELL": ("aboveBar", "#ff80ab", "arrowDown", "사다리 매도"),
+          "L_STOP": ("aboveBar", "#ff1744", "square", "사다리 손절"),
+          "R_BUY": ("belowBar", "#b388ff", "arrowUp", "120회복 매수"), "R_SELL": ("aboveBar", "#ea80fc", "arrowDown", "120회복 매도"),
+          "R_STOP": ("aboveBar", "#ff1744", "square", "120회복 손절")}
     out["markers"] = [dict(time=e["ts"] + KST_OFFSET, position=mk[e["kind"]][0], color=mk[e["kind"]][1], shape=mk[e["kind"]][2],
                            text=mk[e["kind"]][3]) for e in events if e["ts"] + KST_OFFSET >= t0 and e["kind"] in mk]
     return out
@@ -432,6 +568,9 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     adj60, applied = apply_rolls(raw60, rolls)
     df60 = indicators(adj60, 3600)
     res = run_rules(df60, spec)
+    lad = run_ladder(df60, spec, "gc") if sym in LADDER_SYMBOLS else None
+    rec = run_ladder(df60, spec, "reclaim") if sym in RECLAIM_SYMBOLS else None
+    extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
         try:
@@ -473,8 +612,16 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         rolls=[dict(time_kst=pd.to_datetime(e["ts_utc"] + KST_OFFSET, unit="s").strftime("%Y-%m-%d %H:%M"),
                     spread=round(e["spread"], spec["decimals"]), method=e["method"]) for e in applied][-6:],
     )
-    charts = {"60m": chart_payload(df60, res["events"], 1100, spec["decimals"], month_bars=480)}   # 약 7주, 최장기선=1달(약 480봉)
+    charts = {"60m": chart_payload(df60, res["events"] + extra_events, 1100, spec["decimals"], month_bars=480)}   # 약 7주, 최장기선=1달(약 480봉)
     if not df15.empty:
         charts["15m"] = chart_payload(df15, [], 2400, spec["decimals"], month_bars=1900)   # 약 1달
     summary["_trades_all"] = res["trades"]
-    return summary, charts, rolls, res["events"]
+    if lad:
+        summary["ladder"] = dict(state=lad["state"], backtest=bt_summary(lad["trades"]), recent_events=lad["events"][-10:][::-1],
+                                 rule="준비(주가>5선>40선>20선) 뒤 20선↗40선 골든크로스 매수 · 매도선 30→100→250 계단식 · 비상 손절 4 ATR")
+        summary["_ladder_trades"] = lad["trades"]
+    if rec:
+        summary["reclaim"] = dict(state=rec["state"], backtest=bt_summary(rec["trades"]), recent_events=rec["events"][-10:][::-1],
+                                  rule=f"120선 아래 {RECLAIM_BELOW}봉 이상 → 돌파 후 {RECLAIM_HOLD}봉 버티면 매수 · 매도선 30→100→250 계단식 · 비상 손절 4 ATR")
+        summary["_reclaim_trades"] = rec["trades"]
+    return summary, charts, rolls, res["events"] + extra_events

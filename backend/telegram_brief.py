@@ -221,6 +221,22 @@ def build_brief(scan: dict[str, Any], session: str = "AFTERNOON", holdings: list
                 L.append("  🔴 매도: " + ", ".join(e(x["name"]) for x in o["sell"]))
         else:
             L.append(f"{MKT[m]} 주문 없음 ({held})")
+    # 알림 대상 후보 (예: E 사다리 매도) — 현재 규칙과 규칙이 다른 시장에서, 주문이 다를 때만
+    cmk = (rot.get("compare") or {}).get("markets", {}) if rot else {}
+    for m in markets:
+        rows = (cmk.get(m) or {}).get("rows", [])
+        cur = next((x for x in rows if x["id"] == "CURRENT"), None)
+        for c in rows:
+            if not c.get("alert") or not cur or c["rule"] == cur["rule"]:
+                continue
+            buy = [x for x in c["buy_next_open"] if x not in cur["buy_next_open"]]
+            sell = [x for x in c["sell_next_open"] if x not in cur["sell_next_open"]]
+            if buy or sell:
+                L.append(f"🧪 <b>{e(c['label'])}</b> 후보 · {MKT[m]} ⏰ {_when(m, session)} (보유 {c['holdings']}/{(cmk.get(m) or {}).get('slots', '')})")
+                if buy:
+                    L.append("  🟢 매수: " + ", ".join(e(x) for x in buy))
+                if sell:
+                    L.append("  🔴 매도: " + ", ".join(e(x) for x in sell))
     L.append("")
 
     # ---------- 5. 추세선 돌파 임박 ----------
@@ -268,7 +284,7 @@ def build_brief(scan: dict[str, Any], session: str = "AFTERNOON", holdings: list
         started = any(r.get("since_freeze") for m in markets if m in cmp_ for r in cmp_[m]["rows"])
         key = "since_freeze" if started else "ytd"
         L.append(f"<b>🧪 규칙 비교</b> <i>({'고정 후' if started else '올해'} 수익률 · 고정 후 성과가 진짜 검증)</i>")
-        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "A 기울기": "기울기", "C 정배열": "정배열"}
+        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "E 사다리 매도": "사다리", "A 기울기": "기울기", "C 정배열": "정배열"}
         for m in markets:
             if m not in cmp_:
                 continue

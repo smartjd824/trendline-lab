@@ -213,6 +213,42 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
                 ent = (c > f.ma200) & (f.ma20 < f.ma40) & (gap <= 0.25) & (gap < g1) & (g1 < g2) & (g2 < g3) & ma20_up
             else:
                 ent = (c > f.ma200) & cross_up(f.ma20, f.ma40)
+        elif e == "LGC":
+            # 준비(주가>5선>40선>20선)가 최근 50일 안에 있었고 20선이 40선 상향 돌파
+            setup = (c > f.ma5) & (f.ma5 > f.ma40) & (f.ma40 > f.ma20)
+            sf = pd.DataFrame(np.nan_to_num(setup).astype(float)) if setup.ndim == 2 else pd.Series(np.nan_to_num(setup).astype(float))
+            recent = sf.rolling(50, min_periods=1).max().shift(1).fillna(0).to_numpy() > 0
+            ent = recent & cross_up(f.ma20, f.ma40)
+        elif e.startswith("RC"):
+            # RC120 (기본: 아래 10일 → 3일 버팀). RC120_B_H 형식으로 바꿀 수 있음
+            parts = e.split("_")
+            w = int(parts[0][2:])
+            need_below = int(parts[1]) if len(parts) > 1 else 10
+            hold = int(parts[2]) if len(parts) > 2 else 3
+            cf = pd.DataFrame(c) if c.ndim == 2 else pd.Series(c)
+            m = cf.rolling(w, min_periods=w).mean().to_numpy()
+            above = np.isfinite(m) & (c > m)
+            below = np.isfinite(m) & (c < m)
+            ent = np.zeros(c.shape, bool)
+            A = above if above.ndim == 2 else above[:, None]
+            Bl = below if below.ndim == 2 else below[:, None]
+            E = ent if ent.ndim == 2 else ent[:, None]
+            for j in range(A.shape[1]):
+                rb = 0
+                prev_below = 0
+                ra = 0
+                for t in range(A.shape[0]):
+                    if A[t, j]:
+                        if ra == 0:
+                            prev_below = rb
+                        ra += 1
+                        rb = 0
+                        if ra == hold and prev_below >= need_below:
+                            E[t, j] = True
+                    else:
+                        ra = 0
+                        rb = rb + 1 if Bl[t, j] else 0
+            ent = E if ent.ndim == 2 else E[:, 0]
         elif e == "PB_TREND_REV":  # pullback_lab V6/V7 re-entry: breakout | pullback bounce | trend state | bottom reversal
             t20 = f.l <= f.ma20 * 1.01
             tsl = f.l <= f.sl * 1.01
@@ -240,6 +276,8 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
             ex = f.ma20 < f.ma200
         elif x == "LL_OR_DEAD":
             ex = (c < f.ll) | ((f.ma20 < f.ma200) & (c < f.ma20))
+        elif x.startswith("LAD"):  # 사다리 매도는 종목별 단계 기억이 필요해 simulate에서 처리 (LAD = 30-100-250, LAD_10_30_60 처럼 숫자 지정)
+            ex = np.zeros(c.shape, bool)
         elif x == "S20N":  # 20일선 기울기 꺾임 (3일 전보다 낮아지면)
             ex = f.ma20 < shift(f.ma20, 3)
         elif x.startswith("SLP"):  # 사용자 규칙: 20일선 5일 변화율 < -T% 이면 매도
@@ -338,6 +376,17 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
         ENT = ENT & (rank < liq_top) & np.isfinite(fp.tv)
     Cf = pd.DataFrame(C).ffill().to_numpy()
     Of = np.where(np.isfinite(O), O, Cf)
+    ladder = cfg.exit.startswith("LAD")
+    if ladder:
+        cdf = pd.DataFrame(C)
+        lad_w = tuple(int(v) for v in cfg.exit.split("_")[1:]) or (30, 100, 250)
+        LN = [cdf.rolling(w, min_periods=w).mean().to_numpy() for w in lad_w]
+        ATR = _atr(fp)
+        a1 = np.nan_to_num(LN[0] >= LN[1]).astype(bool)
+        a2 = a1 & np.nan_to_num(LN[1] >= LN[2]).astype(bool)
+        STAGE = a1.astype(int) + a2.astype(int)
+        stage_max = np.zeros(N, int)
+        lad_stop = np.full(N, -np.inf)
     cash, sh = 1.0, np.zeros(N)
     held = np.zeros(N, bool)
     buy_q = np.zeros(N, bool)
@@ -368,6 +417,10 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
                 cash -= a
                 held[j] = True
                 trades += 1
+                if ladder:
+                    stage_max[j] = 0
+                    atr_j = ATR[t - 1, j] if t > 0 and np.isfinite(ATR[t - 1, j]) else O[t, j] * 0.05
+                    lad_stop[j] = O[t, j] - 4.0 * atr_j
                 ent_idx[j], ent_px[j] = t, O[t, j]
                 if return_state:
                     log.append((t, int(j), "BUY", float(O[t, j])))
@@ -376,10 +429,23 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
         eq[t] = cash + val_pos
         expo[t] = val_pos / eq[t] if eq[t] > 0 else 0
         ok = np.isfinite(C[t])
-        sell_q = held & ok & EX[t]
+        if ladder:
+            hj = np.flatnonzero(held & ok)
+            if len(hj):
+                stage_max[hj] = np.maximum(stage_max[hj], STAGE[t, hj])
+                line = np.choose(stage_max[hj], [LN[0][t, hj], LN[1][t, hj], LN[2][t, hj]])
+                bad = (np.isfinite(line) & (C[t, hj] < line)) | (C[t, hj] < lad_stop[hj])
+                EXt = np.zeros(N, bool)
+                EXt[hj[bad]] = True
+            else:
+                EXt = np.zeros(N, bool)
+            EX_row = EX[t] | EXt
+        else:
+            EX_row = EX[t]
+        sell_q = held & ok & EX_row
         free = k - int(held.sum() - sell_q.sum())
         if free > 0:
-            cand = np.flatnonzero(ENT[t] & ~held & ok & ~EX[t])
+            cand = np.flatnonzero(ENT[t] & ~held & ok & ~EX_row)
             if len(cand):
                 key = np.nan_to_num(MOM[t, cand], nan=-9.0)
                 buy_q[cand[np.argsort(-key)[:free]]] = True

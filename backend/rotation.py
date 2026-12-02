@@ -34,7 +34,7 @@ def _perf_mask(r: np.ndarray, mask: np.ndarray, ppy: int) -> dict[str, float] | 
 def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
     """후보 규칙(ROTATION_CANDIDATES)별 모의 성과 비교 — 고정일 이후 성과가 실제 검증."""
     out: dict[str, Any] = {"freeze_date": ROTATION_FREEZE_DATE, "candidates": [
-        {"id": cid, "label": c["label"], "desc": c["desc"]} for cid, c in ROTATION_CANDIDATES.items()], "markets": {}}
+        {"id": cid, "label": c["label"], "desc": c["desc"], "alert": bool(c.get("alert"))} for cid, c in ROTATION_CANDIDATES.items()], "markets": {}}
     for mkt, spec in ROTATION_RULES.items():
         if not lab.by_mkt.get(mkt):
             continue
@@ -51,7 +51,8 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
             st = sim["state"]
             nm = lambda idx: [ASSET_MAP.get(syms[j], {"name": syms[j]})["name"] for j in idx]
             rows.append({
-                "id": cid, "label": c["label"], "rule": c["rules"][mkt],
+                "id": cid, "label": c["label"], "rule": c["rules"][mkt], "alert": bool(c.get("alert")),
+                "holdings_names": nm([h[0] for h in st["held"]]),
                 "since_start": _perf(sim["r"], ppy), "ytd": _perf(sim["r"][ytd], ppy),
                 "since_freeze": _perf_mask(sim["r"], fwd, ppy), "forward_days": int(fwd.sum()),
                 "holdings": len(st["held"]), "cash_pct": round(st["cash_weight"] * 100, 1),
