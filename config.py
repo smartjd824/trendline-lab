@@ -43,16 +43,20 @@ MARKET_BEST_RULES: dict[str, dict[str, str]] = {
 
 
 # 순환 모의 포트폴리오 규칙 (2026-11-26 고정 — 이후 실제 성과로 검증; 임의 수정 금지)
+#   2026-12-02 변경: 코스닥 → 골든크로스 임박 매수, 미국 → 20일선 꺾임 매도
+#     (research_rotation_holdout.py: 2020-03~2024-11로 고르고 고를 때 안 본 최근 2년으로 확인. 바꾸기 전 규칙은 '이전 규칙' 후보로 계속 비교)
 #   rule 형식: "진입|청산|레짐@레짐정의" (strategy_lab.Cfg.parse)
 #   근거: strategy_lab.py walk/fixed, pullback_lab.py (2022~2026 연도별, 익일시가 체결, 실비용)
 ROTATION_START = "2022-01-01"  # 모의 포트폴리오 시작일 (경로 의존 상태를 재현 가능하게 고정)
 ROTATION_RULES: dict[str, dict[str, Any]] = {
     "KOSPI": {"rule": "PB_TREND_REV|SLOW|RGX@TL", "slots": 10,
               "label": "추세보유·늦은매도 + 지수추세선 필터", "basis": "고정규칙 2022~26: 연+39.0% MDD-49% Sh1.15 (B&H 연+25.2% MDD-41% Sh1.01)"},
-    "KOSDAQ": {"rule": "PB_TREND_REV|SLOW|RGX@TL", "slots": 20,
-               "label": "추세보유·늦은매도 + 지수추세선 필터", "basis": "고정규칙 2022~26: 연+31.6% MDD-40% Sh1.02 (B&H 연+22.2% MDD-47% Sh0.72)"},
-    "US": {"rule": "GC_OR_REV|MA50x2|RGX@TL", "slots": 20,
-           "label": "골든크로스/장기상단돌파 + 50일선이탈 + 지수필터", "basis": "워크포워드 2022~26: 연+23.4% MDD-20% Sh1.20 (B&H 연+24.3% MDD-28% Sh1.00)"},
+    "KOSDAQ": {"rule": "GCI|SLOW|RGX@TL", "slots": 20,
+               "label": "골든크로스 임박 + 늦은매도 + 지수추세선 필터",
+               "basis": "최근2년(고를 때 안 봄) 연+44.6% MDD-34% Sh1.17 승률46% (이전 규칙 연+22.6% MDD-45% Sh0.70, B&H 연+43.7% MDD-50%)"},
+    "US": {"rule": "GC_OR_REV|S20N|RGX@TL", "slots": 20,
+           "label": "골든크로스/장기상단돌파 + 20일선꺾임매도 + 지수필터",
+           "basis": "최근2년(고를 때 안 봄) 연+16.4% MDD-22% Sh0.73 (이전 규칙 연+14.1% MDD-23% Sh0.65, B&H 연+19.1% MDD-37%)"},
     "CRYPTO": {"rule": "GC_OR_REV|MA20x3|RG@TL", "slots": 20,
                "label": "골든크로스/장기상단돌파 + 20일선3일이탈 + BTC필터", "basis": "워크포워드 2022~26: 연+12.8% MDD-52% (B&H 연-9.4% MDD-75%)"},
 }
@@ -64,6 +68,9 @@ ROTATION_FREEZE_DATE = "2026-11-27"
 ROTATION_CANDIDATES: dict[str, dict[str, Any]] = {
     "CURRENT": {"label": "현재 규칙", "desc": "시장별 고정 규칙 (위 ROTATION_RULES)",
                 "rules": {m: v["rule"] for m, v in ROTATION_RULES.items()}},
+    "PREV": {"label": "이전 규칙(11-27)", "desc": "12-02 변경 전 규칙 (코스닥 추세보유·늦은매도, 미국 50일선이탈 매도) — 바꾼 규칙과 계속 비교",
+             "rules": {"KOSPI": "PB_TREND_REV|SLOW|RGX@TL", "KOSDAQ": "PB_TREND_REV|SLOW|RGX@TL",
+                       "US": "GC_OR_REV|MA50x2|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
     "SLOPE": {"label": "A 기울기", "desc": "매수: 20일선 5일 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
               "rules": {m: "SLOPE|SLP2|RGX@TL" for m in ROTATION_RULES}},
     "ORDER": {"label": "C 정배열", "desc": "매수: 5>20>40 정배열 & 20일선 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",

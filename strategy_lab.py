@@ -137,7 +137,32 @@ class Cfg:
         return Cfg(parts[0], parts[1], reg, rdef)
 
 
+def _atr(f: F) -> np.ndarray:
+    """ATR(14) — (T,) 또는 (T,N) 모두 처리."""
+    h, l, c = (pd.DataFrame(x) if x.ndim == 2 else pd.Series(x) for x in (f.h, f.l, f.c))
+    pc = c.shift(1)
+    tr = np.fmax(np.fmax((h - l).to_numpy(), (h - pc).abs().to_numpy()), (l - pc).abs().to_numpy())
+    tr = pd.DataFrame(tr) if tr.ndim == 2 else pd.Series(tr)
+    return tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean().to_numpy()
+
+
 def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    # 매수 규칙 합치기: "GCI+SLOPE" = 둘 중 하나라도 맞으면 매수 후보
+    if "+" in cfg.entry:
+        parts = cfg.entry.split("+")
+        ents, ex0 = [], None
+        for part in parts:
+            e_, x_ = build_signals(f, Cfg(part, cfg.exit), None)
+            ents.append(e_)
+            ex0 = x_ if ex0 is None else ex0
+        ent = np.logical_or.reduce(ents)
+        ex = ex0
+        if cfg.regime != "--" and regime is not None:
+            reg = regime if regime.ndim == ent.ndim else regime[:, None]
+            ent = ent & reg
+            if cfg.regime == "RGX":
+                ex = ex | ~reg
+        return ent, ex
     c = f.c
     with np.errstate(invalid="ignore"):
         rev_s = cross_up(c, f.su) & (f.su_s < 0)  # break of descending short highs-line
@@ -178,6 +203,16 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
             tol = e[7:]
             m200 = np.ones(c.shape, bool) if tol == "NONE" else (f.ma200_chg >= -float(tol))
             ent = (f.ma20 / shift(f.ma20, 5) - 1 > 0) & m200 & np.isfinite(f.ma200)
+        elif e in ("GCI", "GC40"):
+            # GCI  골든크로스 임박: 종가>200선, 20선<40선, 간격 ≤ 0.25ATR, 간격 3일 연속 좁혀짐, 20선 상승
+            # GC40 골든크로스 발생: 종가>200선, 20선이 40선 상향 돌파
+            if e == "GCI":
+                atr = _atr(f)
+                gap = (f.ma40 - f.ma20) / atr
+                g1, g2, g3 = shift(gap, 1), shift(gap, 2), shift(gap, 3)
+                ent = (c > f.ma200) & (f.ma20 < f.ma40) & (gap <= 0.25) & (gap < g1) & (g1 < g2) & (g2 < g3) & ma20_up
+            else:
+                ent = (c > f.ma200) & cross_up(f.ma20, f.ma40)
         elif e == "PB_TREND_REV":  # pullback_lab V6/V7 re-entry: breakout | pullback bounce | trend state | bottom reversal
             t20 = f.l <= f.ma20 * 1.01
             tsl = f.l <= f.sl * 1.01
@@ -205,6 +240,8 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
             ex = f.ma20 < f.ma200
         elif x == "LL_OR_DEAD":
             ex = (c < f.ll) | ((f.ma20 < f.ma200) & (c < f.ma20))
+        elif x == "S20N":  # 20일선 기울기 꺾임 (3일 전보다 낮아지면)
+            ex = f.ma20 < shift(f.ma20, 3)
         elif x.startswith("SLP"):  # 사용자 규칙: 20일선 5일 변화율 < -T% 이면 매도
             ex = (f.ma20 / shift(f.ma20, 5) - 1) < -float(x[3:]) / 100.0
         elif x == "HARD":  # pullback_lab V5/V6: trend broken
