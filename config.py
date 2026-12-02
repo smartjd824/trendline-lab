@@ -72,9 +72,10 @@ ROTATION_CANDIDATES: dict[str, dict[str, Any]] = {
              "rules": {"KOSPI": "PB_TREND_REV|SLOW|RGX@TL", "KOSDAQ": "PB_TREND_REV|SLOW|RGX@TL",
                        "US": "GC_OR_REV|MA50x2|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
     "LADDER": {"label": "E 사다리 매도", "alert": True,
-               "desc": "지금 매수 그대로 · 매도만 사다리(계단식, 한 번 올라간 단계 유지 + 비상 손절 4ATR): 코스피 30-100-250, 코스닥 20-40-80 · 미국·코인은 현재 규칙과 같음",
+               "desc": "매도를 사다리(계단식, 한 번 올라간 단계 유지 + 비상 손절 4ATR)로: 코스피 지금 매수+30-100-250, 코스닥 지금 매수+20-40-80, "
+                       "미국 사다리 매수(준비 5>40>20 뒤 20↗40 골든크로스)+20-40-80 · 코인은 현재 규칙과 같음",
                "rules": {"KOSPI": "PB_TREND_REV|LAD_30_100_250|RGX@TL", "KOSDAQ": "GCI|LAD_20_40_80|RGX@TL",
-                         "US": "GC_OR_REV|S20N|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
+                         "US": "LGC|LAD_20_40_80|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
     "SLOPE": {"label": "A 기울기", "desc": "매수: 20일선 5일 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
               "rules": {m: "SLOPE|SLP2|RGX@TL" for m in ROTATION_RULES}},
     "ORDER": {"label": "C 정배열", "desc": "매수: 5>20>40 정배열 & 20일선 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
