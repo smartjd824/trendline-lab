@@ -1,0 +1,120 @@
+{
+ "last_event_ts": {
+  "NQ=F": 1796288400,
+  "GC=F": 1796403600,
+  "CL=F": 1793574000,
+  "NQ=F|reclaim": 1795665600,
+  "GC=F|ladder": 1796360400,
+  "GC=F|reclaim": 1796360400,
+  "CL=F|reclaim": 1796371200
+ },
+ "rolls": {
+  "NQ=F": [],
+  "GC=F": [
+   {
+    "ts_utc": 1795593600,
+    "spread": 28.39990234375,
+    "method": "exact",
+    "src": "GCZ26.CMX→GCG27.CMX"
+   }
+  ],
+  "CL=F": [
+   {
+    "ts_utc": 1794988800,
+    "spread": -1.1400070190429688,
+    "method": "exact",
+    "src": "CLZ26.NYM→CLF27.NYM"
+   }
+  ]
+ },
+ "pending": [],
+ "last_morning": "2026-11-28",
+ "live_since": 1795841220,
+ "calendar": {
+  "events": [
+   {
+    "ts": 1796225400,
+    "title": "Crude Oil Inventories",
+    "ko": "원유 재고(EIA)",
+    "impact": "Low"
+   },
+   {
+    "ts": 1796391000,
+    "title": "Average Hourly Earnings m/m",
+    "ko": "Average Hourly Earnings m/m",
+    "impact": "High"
+   },
+   {
+    "ts": 1796391000,
+    "title": "Non-Farm Employment Change",
+    "ko": "비농업 고용",
+    "impact": "High"
+   },
+   {
+    "ts": 1796391000,
+    "title": "Unemployment Rate",
+    "ko": "실업률",
+    "impact": "High"
+   }
+  ],
+  "fetched": 1796410951.4137697
+ },
+ "paper": {
+  "open": {},
+  "closed": [
+   {
+    "code": "NQ",
+    "name": "나스닥 100",
+    "icon": "📈",
+    "micro": "MNQ",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 27546.75,
+    "exit": 27255.5,
+    "entry_kst": "12-03 12:46",
+    "exit_kst": "12-03 20:16",
+    "qty": 2,
+    "usd": -1170.6,
+    "r": -1.51
+   }
+  ],
+  "queue": [
+   {
+    "code": "GC",
+    "kind": "BUY",
+    "signal_ts": 1796403600,
+    "bar_kst": "12-05 02:00",
+    "atr": 24.799999999999272,
+    "send_ts": 1796423223
+   }
+  ]
+ },
+ "paper_ladder": {
+  "open": {},
+  "closed": [
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3687.1,
+    "exit": 3671.1,
+    "entry_kst": "12-03 08:00",
+    "exit_kst": "12-04 15:43",
+    "qty": 1,
+    "usd": -163.5,
+    "r": -0.67
+   }
+  ],
+  "queue": []
+ },
+ "paper_reclaim": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "ladder_since": 1796221538,
+ "reclaim_since": 1796221538
+}
