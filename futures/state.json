@@ -1,0 +1,201 @@
+{
+ "last_event_ts": {
+  "NQ=F": 1796288400,
+  "GC=F": 1796842800,
+  "CL=F": 1796641200,
+  "NQ=F|reclaim": 1796911200,
+  "GC=F|ladder": 1796936400,
+  "GC=F|reclaim": 1796360400,
+  "CL=F|reclaim": 1796371200
+ },
+ "rolls": {
+  "NQ=F": [],
+  "GC=F": [
+   {
+    "ts_utc": 1795593600,
+    "spread": 28.39990234375,
+    "method": "exact",
+    "src": "GCZ26.CMX→GCG27.CMX"
+   }
+  ],
+  "CL=F": [
+   {
+    "ts_utc": 1794988800,
+    "spread": -1.1400070190429688,
+    "method": "exact",
+    "src": "CLZ26.NYM→CLF27.NYM"
+   }
+  ]
+ },
+ "pending": [],
+ "last_morning": "2026-11-28",
+ "live_since": 1795841220,
+ "calendar": {
+  "events": [
+   {
+    "ts": 1796830200,
+    "title": "Crude Oil Inventories",
+    "ko": "원유 재고(EIA)",
+    "impact": "Low"
+   },
+   {
+    "ts": 1796842800,
+    "title": "Federal Funds Rate",
+    "ko": "기준금리 결정",
+    "impact": "High"
+   },
+   {
+    "ts": 1796842800,
+    "title": "FOMC Economic Projections",
+    "ko": "FOMC(금리) Economic Projections",
+    "impact": "High"
+   },
+   {
+    "ts": 1796842800,
+    "title": "FOMC Statement",
+    "ko": "FOMC 성명",
+    "impact": "High"
+   },
+   {
+    "ts": 1796844600,
+    "title": "FOMC Press Conference",
+    "ko": "FOMC 기자회견",
+    "impact": "High"
+   },
+   {
+    "ts": 1796909400,
+    "title": "Core CPI m/m",
+    "ko": "근원 소비자물가 m/m",
+    "impact": "High"
+   },
+   {
+    "ts": 1796909400,
+    "title": "Core CPI y/y",
+    "ko": "근원 소비자물가 y/y",
+    "impact": "High"
+   },
+   {
+    "ts": 1796909400,
+    "title": "CPI m/m",
+    "ko": "소비자물가(CPI) m/m",
+    "impact": "High"
+   },
+   {
+    "ts": 1796909400,
+    "title": "CPI y/y",
+    "ko": "소비자물가(CPI) y/y",
+    "impact": "High"
+   }
+  ],
+  "fetched": 1797019121.5433338
+ },
+ "paper": {
+  "open": {},
+  "closed": [
+   {
+    "code": "NQ",
+    "name": "나스닥 100",
+    "icon": "📈",
+    "micro": "MNQ",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 27546.75,
+    "exit": 27255.5,
+    "entry_kst": "12-03 12:46",
+    "exit_kst": "12-03 20:16",
+    "qty": 2,
+    "usd": -1170.6,
+    "r": -1.51
+   },
+   {
+    "code": "CL",
+    "name": "크루드 오일",
+    "icon": "🛢️",
+    "micro": "MCL",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 84.3,
+    "exit": 83.06,
+    "entry_kst": "12-07 12:48",
+    "exit_kst": "12-07 21:46",
+    "qty": 1,
+    "usd": -128.5,
+    "r": -1.48
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "절반 매도",
+    "strategy": "기울기 전략",
+    "entry": 3820.1,
+    "exit": 3810.0,
+    "entry_kst": "12-07 08:10",
+    "exit_kst": "12-08 08:10",
+    "qty": 1,
+    "usd": -104.5,
+    "r": -0.27
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 3820.1,
+    "exit": 3857.1,
+    "entry_kst": "12-07 08:10",
+    "exit_kst": "12-10 08:21",
+    "qty": 1,
+    "usd": 365.5,
+    "r": 0.99
+   }
+  ],
+  "queue": []
+ },
+ "paper_ladder": {
+  "open": {},
+  "closed": [
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3687.1,
+    "exit": 3671.1,
+    "entry_kst": "12-03 08:00",
+    "exit_kst": "12-04 15:43",
+    "qty": 1,
+    "usd": -163.5,
+    "r": -0.67
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3795.1,
+    "exit": 3704.9,
+    "entry_kst": "12-07 16:03",
+    "exit_kst": "12-11 08:00",
+    "qty": 1,
+    "usd": -905.5,
+    "r": -2.31
+   }
+  ],
+  "queue": []
+ },
+ "paper_reclaim": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "ladder_since": 1796221538,
+ "reclaim_since": 1796221538
+}
