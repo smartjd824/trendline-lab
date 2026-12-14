@@ -611,6 +611,91 @@ def run_short(df: pd.DataFrame, spec: dict, mode: str) -> dict[str, Any]:
     return dict(events=events, trades=trades, state=state)
 
 
+# ------------------------------------------------------------------ 일봉 돌파 전략 (12-15 연구: research_periods_daily)
+# 종가가 직전 20일 최고가 위로 → 다음 날 시가 매수 · 종가가 50일선 아래면 다음 날 시가 매도 · 손절 1.5 ATR
+# 일봉 25년: 나스닥 103회 평균 +0.60R (26해 중 21해 플러스), 금 123회 +0.95R — 세 시대(2001~09·2010~19·2020~) 모두 플러스
+BREAKOUT_SYMBOLS = ("NQ=F", "GC=F")
+BREAKOUT_N, BREAKOUT_EXIT, BREAKOUT_STOP_ATR = 20, 50, 1.5
+BREAKOUT_RULE = "일봉: 종가가 직전 20일 최고가 위로 → 다음 날 시가 매수 · 종가가 50일선 아래면 매도 · 손절 1.5 ATR (1년 4~5번)"
+
+
+def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
+    d = df[df["complete"]].reset_index(drop=True)
+    o, l, c, hi = (d[k].to_numpy(float) for k in ("open", "low", "close", "high"))
+    atr = d["atr"].to_numpy(float)
+    ma50 = d["close"].rolling(BREAKOUT_EXIT, min_periods=BREAKOUT_EXIT).mean().to_numpy()
+    hh = pd.Series(hi).rolling(BREAKOUT_N, min_periods=BREAKOUT_N).max().shift(1).to_numpy()
+    ts = d["ts_utc"].to_numpy(np.int64)
+    bar_txt = (pd.to_datetime(d["ts_utc"], unit="s", utc=True).dt.tz_convert("America/New_York").dt.strftime("%m-%d") + " 일봉").tolist()
+    n = len(c)
+    cp, hhp = np.r_[np.nan, c[:-1]], np.r_[np.nan, hh[:-1]]
+    ok = np.isfinite(hh) & np.isfinite(atr) & np.isfinite(ma50)
+    buy = ok & (c > hh) & (cp <= hhp)
+    near = ok & (c <= hh) & ((hh - c) / atr <= 0.3) & (c > cp)
+    tick, tv, mtv, dec = spec["tick"], spec["tick_value"], spec["micro_tick_value"], spec["decimals"]
+    events: list[dict] = []
+    trades: list[dict] = []
+
+    def ev(i, kind, text, price):
+        e = dict(ts=int(ts[i]), bar_kst=bar_txt[i], kind="B_" + kind, text=text, price=round(float(price), dec), strategy="돌파", daily=True)
+        if kind == "BUY":
+            e["atr"] = float(atr[i])
+        events.append(e)
+
+    pos, pending_buy, pending_sell = None, None, False
+    was_near = was_near_sell = False
+    for i in range(60, n):
+        if pos is None:
+            if pending_buy is not None:
+                a = atr[pending_buy]
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - BREAKOUT_STOP_ATR * a, risk=max(BREAKOUT_STOP_ATR * a, tick * 5))
+                pending_buy = None
+                was_near_sell = False
+            else:
+                if buy[i]:
+                    pending_buy = i
+                    ev(i, "BUY", f"종가가 직전 {BREAKOUT_N}일 최고가({hh[i]:,.{dec}f}) 위로 돌파 → 다음 날 시가 매수 · 손절 {c[i] - BREAKOUT_STOP_ATR * atr[i]:,.{dec}f}", c[i])
+                    was_near = False
+                else:
+                    if near[i] and not was_near:
+                        ev(i, "BUY_NEAR", f"직전 {BREAKOUT_N}일 최고가({hh[i]:,.{dec}f}) 바로 아래까지 올라옴 → 위로 마감하면 매수 신호", c[i])
+                    was_near = bool(near[i])
+                continue
+        p = pos
+        if pending_sell:
+            p["exit"], p["why"], p["xi"] = o[i], "매도", i
+            pending_sell = False
+        elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
+            px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
+            p["exit"], p["why"], p["xi"] = px, "손절", i
+            ev(i, "STOP", f"손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+        elif c[i] < ma50[i]:
+            pending_sell = True
+            ev(i, "SELL", f"종가가 50일선({ma50[i]:,.{dec}f}) 아래 → 다음 날 시가 매도", c[i])
+        else:
+            ns = (c[i] - ma50[i]) / atr[i] <= 0.3 and c[i] < cp[i]
+            if ns and not was_near_sell:
+                ev(i, "SELL_NEAR", f"가격이 50일선({ma50[i]:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도", c[i])
+            was_near_sell = bool(ns)
+        if "exit" in p:
+            raw_ticks = (p["exit"] - p["entry"]) / tick - 2 - (1 if p["why"] == "손절" else 0)
+            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
+                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            pos = None
+    last = n - 1
+    if pos is not None:
+        px = float(df["close"].iat[-1])
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+                     stage="50일선", line=round(float(ma50[last]), dec),
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / tick * mtv, 1), pending=pending_sell)
+    elif pending_buy is not None:
+        state = dict(status="매수 신호", note="다음 날 시가 매수 예정", ref=round(c[pending_buy], dec))
+    else:
+        state = dict(status="없음", high20=round(float(hh[last]), dec) if np.isfinite(hh[last]) else None,
+                     dist_pct=round((c[last] / hh[last] - 1) * 100, 2) if np.isfinite(hh[last]) else None)
+    return dict(events=events, trades=trades, state=state)
+
+
 def bt_summary(trades: list[dict]) -> dict[str, Any]:
     if not trades:
         return dict(n=0)
@@ -676,13 +761,18 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     res = run_rules(df60, spec)
     lad = run_ladder(df60, spec, "gc") if sym in LADDER_SYMBOLS else None
     rec = run_ladder(df60, spec, "reclaim") if sym in RECLAIM_SYMBOLS else None
-    sh = None
-    if SHORT_MODE.get(sym) == "hourly":
-        sh = run_short(df60, spec, "hourly")
-    elif SHORT_MODE.get(sym) == "daily":
+    sh = brk = None
+    d1 = None
+    if SHORT_MODE.get(sym) == "daily" or sym in BREAKOUT_SYMBOLS:
         dd = yahoo_history(sym, "2y", "1d")
         if len(dd) > 230:
-            sh = run_short(indicators(dd, 18 * 3600), spec, "daily")   # 일봉 = 뉴욕 0시 표기, 17시 마감 → 18시 뒤 완성
+            d1 = indicators(dd, 18 * 3600)   # 일봉 = 뉴욕 0시 표기, 17시 마감 → 18시 뒤 완성
+    if SHORT_MODE.get(sym) == "hourly":
+        sh = run_short(df60, spec, "hourly")
+    elif SHORT_MODE.get(sym) == "daily" and d1 is not None:
+        sh = run_short(d1, spec, "daily")
+    if sym in BREAKOUT_SYMBOLS and d1 is not None:
+        brk = run_breakout(d1, spec)
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
@@ -746,4 +836,8 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         summary["_short_trades"] = sh["trades"]
         if SHORT_MODE.get(sym) == "daily":
             extra_events = extra_events + sh["events"]
+    if brk:
+        summary["breakout"] = dict(state=brk["state"], backtest=bt_summary(brk["trades"]), recent_events=brk["events"][-10:][::-1], rule=BREAKOUT_RULE)
+        summary["_breakout_trades"] = brk["trades"]
+        extra_events = extra_events + brk["events"]          # 일봉이라 1시간봉 차트에는 표시 안 함 (표 · 알림)
     return summary, charts, rolls, res["events"] + extra_events
