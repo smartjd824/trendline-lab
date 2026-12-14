@@ -46,8 +46,10 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "L_BUY_NEAR": "🪜🟩 사다리 매수 임박", "L_BUY": "🪜🟢 사다리 매수 신호", "L_SELL_NEAR": "🪜🟧 사다리 매도 임박",
              "L_SELL": "🪜🔴 사다리 매도 신호", "L_STOP": "🪜⛔ 사다리 비상 손절",
              "R_BUY_NEAR": "🔄🟩 120선 회복 매수 임박", "R_BUY": "🔄🟢 120선 회복 매수 신호", "R_SELL_NEAR": "🔄🟧 120선 회복 매도 임박",
-             "R_SELL": "🔄🔴 120선 회복 매도 신호", "R_STOP": "🔄⛔ 120선 회복 비상 손절"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim"}
+             "R_SELL": "🔄🔴 120선 회복 매도 신호", "R_STOP": "🔄⛔ 120선 회복 비상 손절",
+             "S_SHORT_NEAR": "🔻🟧 숏(매도 진입) 임박", "S_SHORT": "🔻🔴 숏(매도 진입) 신호", "S_COVER_NEAR": "🔻🟩 숏 되사기 임박",
+             "S_COVER": "🔻🟢 숏 되사기(청산) 신호", "S_STOP": "🔻⛔ 숏 손절"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short"}
 
 
 def tg(method: str, token: str, **params):
@@ -136,6 +138,8 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
            f"   {html.escape(e['text'])}\n   신호 봉 {e['bar_kst']} · 기준가 {e['price']:,}")
     if e.get("pullback"):
         txt += f"\n   💡 눌림 매수 참고가 {e['pullback']:,} (기준가 − 0.25 ATR) · 2시간 안에 안 오면 시장가로 매수"
+    if e["kind"].startswith("S_"):
+        txt += "\n   🧪 시험용 숏 전략 (" + ("크루드 일봉 · 하락장 보험용, 1년 1~2번" if e.get("daily") else "금 1시간봉 · 최근 2년만 검증") + ") — 가상 매매로 지켜보는 중"
     if e["kind"] in ("BUY", "BUY_NEAR"):
         txt += f"\n   손절 기준 1계약 위험: 마이크로 약 ${s['risk_micro']:,} · 표준 약 ${s['risk_std']:,}"
     if positions and s["code"] in positions:
@@ -228,7 +232,7 @@ def main() -> int:
                     ln += "\n   " + pl
             lines.append(ln)
         if night["allowed"]:
-            msgs.append("⚡ <b>선물 알림 (1시간봉)</b>\n\n" + "\n\n".join(lines))
+            msgs.append("⚡ <b>선물 알림</b>\n\n" + "\n\n".join(lines))
         else:
             pending.extend(lines)
     # 내 포지션 손절선 도달 (한 번만)
@@ -274,7 +278,7 @@ def main() -> int:
     if token:
         me = tg("getMe", token)
         bot_user = (me.get("result") or {}).get("username", "") if me.get("ok") else ""
-    for nm, tk in (("ladder", "_ladder_trades"), ("reclaim", "_reclaim_trades")):
+    for nm, tk in (("ladder", "_ladder_trades"), ("reclaim", "_reclaim_trades"), ("short", "_short_trades")):
         since = int(state.setdefault(f"{nm}_since", now_ts))
         for s in summaries:
             lt = [t for t in s.pop(tk, []) if t["entry_ts"] >= since]
@@ -301,7 +305,7 @@ def main() -> int:
                      for x in cal if now_ts - 6 * 3600 <= x["ts"] <= now_ts + 8 * 86400]
     latest = dict(updated_kst=now.strftime("%Y-%m-%d %H:%M"), items=summaries, errors=errors, live=live_total, calendar=calendar_week,
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
-                  paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM),
+                  paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",

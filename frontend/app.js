@@ -2846,7 +2846,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)");
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2857,20 +2857,25 @@ function renderFutExtras() {
   renderFutPositions();
 }
 
-function futPaperHtml(pp, label = "") {
+function usdSigned(v) {
+  const r = Math.round(Number(v) || 0);
+  return `${r > 0 ? "+" : r < 0 ? "-" : "±"}$${Math.abs(r).toLocaleString()}`;
+}
+
+function futPaperHtml(pp, label = "", sgn = 1) {
   if (!pp) return "";
   const names = Object.fromEntries((fut.data.items || []).map((x) => [x.code, x]));
   const openRows = Object.entries(pp.open || {}).map(([code, o]) => {
     const it = names[code];
     if (!it) return "";
-    const usd = (it.price - o.entry) / it.tick * it.micro_tick_value * o.units;
-    return `<tr><td>${it.icon} ${escHtml(it.name)}</td><td>보유 ${o.units}계약</td><td>${o.entry_kst} @ ${Number(o.entry).toLocaleString()}</td><td class="num ${usd >= 0 ? "pos" : "neg"}">${usd >= 0 ? "+" : ""}$${Math.round(usd).toLocaleString()}</td></tr>`;
+    const usd = sgn * (it.price - o.entry) / it.tick * it.micro_tick_value * o.units;
+    return `<tr><td>${it.icon} ${escHtml(it.name)}</td><td>${sgn < 0 ? "숏 " : ""}보유 ${o.units}계약</td><td>${o.entry_kst} @ ${Number(o.entry).toLocaleString()}</td><td class="num ${usd >= 0 ? "pos" : "neg"}">${usdSigned(usd)}</td></tr>`;
   }).join("");
   const closedRows = (pp.closed || []).slice(0, 10).map((c) =>
-    `<tr><td>${c.icon} ${escHtml(c.name)}</td><td>${escHtml(c.kind)} ${c.qty}계약</td><td>${c.entry_kst} ${Number(c.entry).toLocaleString()} → ${c.exit_kst} ${Number(c.exit).toLocaleString()}</td><td class="num ${c.usd >= 0 ? "pos" : "neg"}">${c.usd >= 0 ? "+" : ""}$${Math.round(c.usd).toLocaleString()}</td></tr>`).join("");
+    `<tr><td>${c.icon} ${escHtml(c.name)}</td><td>${escHtml(c.kind)} ${c.qty}계약</td><td>${c.entry_kst} ${Number(c.entry).toLocaleString()} → ${c.exit_kst} ${Number(c.exit).toLocaleString()}</td><td class="num ${c.usd >= 0 ? "pos" : "neg"}">${usdSigned(c.usd)}</td></tr>`).join("");
   return `
     <div class="fut-paper">
-      <div class="fut-bt" style="margin-top:12px">📒 <b>가상 매매 · ${escHtml(label)}</b> (알림 받고 10분 뒤 체결 가정 · 마이크로) — 확정 <b>${pp.n}건</b> · 누적 <b class="${pp.total_usd >= 0 ? "pos" : "neg"}">${pp.total_usd >= 0 ? "+" : ""}$${Number(pp.total_usd).toLocaleString()}</b>${pp.n ? ` · 이익 ${pp.wins}건` : ""}${pp.queued ? ` · 체결 대기 ${pp.queued}건` : ""}</div>
+      <div class="fut-bt" style="margin-top:12px">📒 <b>가상 매매 · ${escHtml(label)}</b> (알림 받고 10분 뒤 체결 가정 · 마이크로) — 확정 <b>${pp.n}건</b> · 누적 <b class="${pp.total_usd >= 0 ? "pos" : "neg"}">${usdSigned(pp.total_usd)}</b>${pp.n ? ` · 이익 ${pp.wins}건` : ""}${pp.queued ? ` · 체결 대기 ${pp.queued}건` : ""}</div>
       ${openRows || closedRows ? `<table class="data-table"><tbody>${openRows}${closedRows}</tbody></table>` : `<div class="muted">아직 가상 매매가 없습니다. 다음 매수 신호부터 기록됩니다.</div>`}
     </div>`;
 }
@@ -2946,21 +2951,27 @@ async function renderFutDetail() {
   rows.push(`<div>200일선 대비 <b class="${st.dist200_pct >= 0 ? "pos" : "neg"}">${st.dist200_pct >= 0 ? "+" : ""}${st.dist200_pct}%</b> ${st.above200 ? "(위 — 매수 가능 구간)" : "(아래 — 매수 안 함 · 보유 중이면 나머지 매도)"} · RSI ${st.rsi}</div>`);
   rows.push(`<div class="muted">20일선 ${it.ma20} · 60일선 ${it.ma60} · 200일선 ${it.ma200} · 신호 판단 봉 ${st.signal_bar_kst}</div>`);
   if ((it.rolls || []).length) rows.push(`<div class="muted">🔁 월물 교체 보정: ${it.rolls.map((r) => `${r.time_kst} ${r.spread > 0 ? "+" : ""}${r.spread}${r.method === "estimate" ? "(추정)" : ""}`).join(", ")}</div>`);
-  for (const [key, title] of [["ladder", "🪜 사다리 전략"], ["reclaim", "🔄 120선 회복 전략"]]) {
+  for (const [key, title] of [["ladder", "🪜 사다리 전략"], ["reclaim", "🔄 120선 회복 전략"], ["short", "🔻 숏 전략 (시험)"]]) {
     if (!it[key]) continue;
     const L = it[key], ls = L.state || {}, lb = L.backtest || {}, lv = L.live || {};
     let st = "";
     if (ls.status === "보유") st = `💼 보유 · 진입 ${ls.entry_kst} ${Number(ls.entry).toLocaleString()} · 매도 기준선 <b>${escHtml(ls.stage)}</b> ${Number(ls.line).toLocaleString()} · 비상 손절 ${Number(ls.stop).toLocaleString()} · 지금 <b class="${ls.r_now >= 0 ? "pos" : "neg"}">${ls.r_now >= 0 ? "+" : ""}${ls.r_now}R</b>`;
     else if (ls.status === "매수 신호") st = `🟢 매수 신호 — 다음 봉 시가 매수 (기준가 ${ls.ref})`;
     else st = key === "ladder" ? `관망 · 준비 상태 ${ls.setup_recent ? "있음" : "없음"}${ls.gap_atr != null ? ` · 20선과 40선 간격 ${ls.gap_atr} ATR` : ""}` : "관망 · 120선 회복 신호 기다리는 중";
+    if (key === "short") {
+      if (ls.status === "숏 보유") st = `🔻 숏 보유 · 진입 ${escHtml(ls.entry_kst)} ${Number(ls.entry).toLocaleString()} · 되사기 기준 ${escHtml(ls.line_name)} ${Number(ls.line).toLocaleString()} 위 마감 · 손절 ${Number(ls.stop).toLocaleString()} · 지금 <b class="${ls.r_now >= 0 ? "pos" : "neg"}">${ls.r_now >= 0 ? "+" : ""}${ls.r_now}R</b>`;
+      else if (ls.status === "숏 신호") st = `🔴 숏 신호 — 다음 봉 시가 숏 (기준가 ${ls.ref})`;
+      else st = `관망 · ${ls.down ? "200선 아래·하락 (숏 가능 구간)" : "200선 위 또는 상승 중 (숏 안 함)"}${ls.dist200_pct != null ? ` · 200선 대비 ${ls.dist200_pct >= 0 ? "+" : ""}${ls.dist200_pct}%` : ""}`;
+    }
     rows.push(`<div class="fut-ladder"><b>${title}</b> (${escHtml(L.rule || "")})<br>${st}<br><span class="muted">과거 ${lb.since || ""}부터 ${lb.n || 0}회 · 승률 ${lb.win}% · 1회 평균 ${lb.avg_r >= 0 ? "+" : ""}${lb.avg_r}R · 마이크로 $${Number(lb.micro_total || 0).toLocaleString()} · 운영 시작 뒤 ${lv.n || 0}회 $${Number(lv.micro_total || 0).toLocaleString()}</span></div>`);
   }
   $("futStateBox").innerHTML = rows.join("");
 
   const kindTxt = { BUY: "🟢 매수 신호", BUY_NEAR: "🟩 매수 임박", HALF: "🟡 절반 매도", SELL_ALL: "🟡 전부 매도", SELL_NEAR: "🟧 매도 임박", SELL_REST: "🔴 나머지 매도", REST_NEAR: "🟥 나머지 매도 임박", STOP: "⛔ 손절",
     L_BUY_NEAR: "🪜🟩 사다리 매수 임박", L_BUY: "🪜🟢 사다리 매수", L_SELL_NEAR: "🪜🟧 사다리 매도 임박", L_SELL: "🪜🔴 사다리 매도", L_STOP: "🪜⛔ 사다리 비상 손절",
-    R_BUY_NEAR: "🔄🟩 120선 회복 매수 임박", R_BUY: "🔄🟢 120선 회복 매수", R_SELL_NEAR: "🔄🟧 120선 회복 매도 임박", R_SELL: "🔄🔴 120선 회복 매도", R_STOP: "🔄⛔ 120선 회복 비상 손절" };
-  const evAll = [...(it.recent_events || []), ...((it.ladder && it.ladder.recent_events) || []), ...((it.reclaim && it.reclaim.recent_events) || [])].sort((a, b) => b.ts - a.ts).slice(0, 16);
+    R_BUY_NEAR: "🔄🟩 120선 회복 매수 임박", R_BUY: "🔄🟢 120선 회복 매수", R_SELL_NEAR: "🔄🟧 120선 회복 매도 임박", R_SELL: "🔄🔴 120선 회복 매도", R_STOP: "🔄⛔ 120선 회복 비상 손절",
+    S_SHORT_NEAR: "🔻🟧 숏 임박", S_SHORT: "🔻🔴 숏 진입", S_COVER_NEAR: "🔻🟩 되사기 임박", S_COVER: "🔻🟢 되사기", S_STOP: "🔻⛔ 숏 손절" };
+  const evAll = [...(it.recent_events || []), ...((it.ladder && it.ladder.recent_events) || []), ...((it.reclaim && it.reclaim.recent_events) || []), ...((it.short && it.short.recent_events) || [])].sort((a, b) => b.ts - a.ts).slice(0, 16);
   $("futEvents").innerHTML = evAll
     .map((e) => `<tr><td>${e.bar_kst}</td><td>${kindTxt[e.kind] || e.kind}</td><td class="num">${Number(e.price).toLocaleString()}</td><td class="muted">${escHtml(e.text)}</td></tr>`)
     .join("") || `<tr><td class="muted">최근 신호 없음</td></tr>`;

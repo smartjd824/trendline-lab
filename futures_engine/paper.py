@@ -17,19 +17,27 @@ import pandas as pd
 
 KST = timezone(timedelta(hours=9))
 DELAY = 600   # 10분
-BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM = "paper", "paper_ladder", "paper_reclaim"
-BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM)
-BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략"}
-BUY_KINDS = ("BUY", "L_BUY", "R_BUY")
-SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP")
+BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT = "paper", "paper_ladder", "paper_reclaim", "paper_short"
+BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT)
+BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략", BOOK_SHORT: "🔻 숏 전략(시험)"}
+BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT")          # 진입 (숏은 매도 진입)
+SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP")   # 청산
 CLOSE_UNITS = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"],
-               "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"]}
+               "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"],
+               "S_COVER": ["A", "B"], "S_STOP": ["A", "B"]}
 LABEL = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절",
-         "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절"}
+         "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절", "S_COVER": "되사기(숏 청산)", "S_STOP": "숏 손절"}
+STOP_KINDS = ("STOP", "L_STOP", "R_STOP", "S_STOP")
+
+
+def side(key: str) -> int:
+    """롱 = +1, 숏 = -1 (숏은 가격이 내려가면 이익)"""
+    return -1 if key == BOOK_SHORT else 1
 
 
 def book_of(kind: str) -> str:
-    return BOOK_LADDER if kind.startswith("L_") else BOOK_RECLAIM if kind.startswith("R_") else BOOK_SLOPE
+    return (BOOK_LADDER if kind.startswith("L_") else BOOK_RECLAIM if kind.startswith("R_")
+            else BOOK_SHORT if kind.startswith("S_") else BOOK_SLOPE)
 
 
 def book(state: dict, key: str = BOOK_SLOPE) -> dict:
@@ -97,10 +105,11 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
         if not closing:
             continue
         tick, mtv = spec["tick"], spec["micro_tick_value"]
-        slip = 2 + (1 if a["kind"] in ("STOP", "L_STOP", "R_STOP") else 0)
-        per = ((px - pos["entry"]) / tick - slip) * mtv - spec["comm_micro"]
+        slip = 2 + (1 if a["kind"] in STOP_KINDS else 0)
+        sg = side(key)
+        per = (sg * (px - pos["entry"]) / tick - slip) * mtv - spec["comm_micro"]
         usd = per * len(closing)
-        r = ((px - pos["entry"]) / pos["risk"]) if pos.get("risk") else None
+        r = (sg * (px - pos["entry"]) / pos["risk"]) if pos.get("risk") else None
         pos["units"] = [u for u in pos["units"] if u not in closing]
         label = LABEL[a["kind"]]
         rec = dict(code=a["code"], name=spec["name"], icon=spec["icon"], micro=spec["micro"], kind=label, strategy=BOOK_LABEL[key],
@@ -115,8 +124,9 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
         msgs.append(
             f"📒 <b>가상 매매 결과 · {BOOK_LABEL[key]}</b> (신호 받고 10분 뒤 체결 가정)\n"
             f"{spec['icon']} <b>{spec['name']}</b> {label} · {spec['micro']} {len(closing)}계약\n"
-            f"   매수 {pos['entry']:,.{spec['decimals']}f} ({pos['entry_kst']}) → 매도 {px:,.{spec['decimals']}f} ({fill_kst})\n"
-            f"   이번 손익 <b>{pl_usd(usd)}</b>" + (f" ({'+' if r > 0 else ''}{r:.2f}R)" if r is not None else "") + "\n"
+            + (f"   숏 {pos['entry']:,.{spec['decimals']}f} ({pos['entry_kst']}) → 되사기 {px:,.{spec['decimals']}f} ({fill_kst})\n" if sg < 0 else
+             f"   매수 {pos['entry']:,.{spec['decimals']}f} ({pos['entry_kst']}) → 매도 {px:,.{spec['decimals']}f} ({fill_kst})\n")
+            + f"   이번 손익 <b>{pl_usd(usd)}</b>" + (f" ({'+' if r > 0 else ''}{r:.2f}R)" if r is not None else "") + "\n"
             f"   이 전략 누적 가상 손익 <b>{pl_usd(tot)}</b> · {len(b['closed'])}건 중 이익 {wins}건 · 손해 {len(b['closed']) - wins}건")
     b["queue"] = keep
     return msgs
@@ -128,8 +138,8 @@ def open_line(state: dict, s: dict, key: str = BOOK_SLOPE) -> str | None:
     if not pos:
         return None
     n = len(pos["units"])
-    usd = (s["price"] - pos["entry"]) / s["tick"] * s["micro_tick_value"] * n
-    return (f"📒 가상 보유: {s['micro']} {n}계약 @ {pos['entry']:,} ({pos['entry_kst']}) → 현재 {s['price']:,} "
+    usd = side(key) * (s["price"] - pos["entry"]) / s["tick"] * s["micro_tick_value"] * n
+    return (f"📒 가상 {'숏 ' if key == BOOK_SHORT else ''}보유: {s['micro']} {n}계약 @ {pos['entry']:,} ({pos['entry_kst']}) → 현재 {s['price']:,} "
             f"({pl_usd(usd)}, 비용 전) · 확정은 이 알림 10분 뒤 가격으로")
 
 

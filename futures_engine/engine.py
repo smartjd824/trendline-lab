@@ -508,6 +508,109 @@ def run_ladder(df: pd.DataFrame, spec: dict, entry: str = "gc") -> dict[str, Any
     return dict(events=events, trades=trades, state=state)
 
 
+# ------------------------------------------------------------------ 숏 전략 (시험용, 12-14 연구: research_short_grid / _6y / _max)
+# 크루드: 일봉 '200일선 하락 중 200일선 하향 돌파' 숏, 50일선 위 마감이면 되사기 (25년 40회 평균 +0.71R — 이익은 2014·2020 폭락에 몰림 = 하락장 보험)
+# 금: 1시간봉 '200선 아래·하락 중 20선↘40선 데드크로스' 숏, 20선 위 마감이면 되사기 (최근 2년 52회 +0.62R, 일봉 25년에선 안 통함 → 시험용)
+SHORT_MODE = {"CL=F": "daily", "GC=F": "hourly"}
+SHORT_STOP_ATR = 1.5
+SHORT_RULE = {"daily": "일봉: 200일선이 내려가는 중 종가가 200일선 아래로 → 다음 봉 시가 숏 · 종가가 50일선 위면 되사기 · 손절 1.5 ATR (하락장 보험용)",
+              "hourly": "1시간봉: 200선 아래·하락 중 20선↘40선 데드크로스 → 다음 봉 시가 숏 · 종가가 20선 위면 되사기 · 손절 1.5 ATR (시험용)"}
+
+
+def run_short(df: pd.DataFrame, spec: dict, mode: str) -> dict[str, Any]:
+    d = df[df["complete"]].reset_index(drop=True)
+    o, h, c = (d[k].to_numpy(float) for k in ("open", "high", "close"))
+    atr = d["atr"].to_numpy(float)
+    cs = d["close"]
+    ma = {w: cs.rolling(w, min_periods=w).mean().to_numpy() for w in (20, 40, 50, 200)}
+    ts = d["ts_utc"].to_numpy(np.int64)
+    n = len(c)
+    m200, m200_10 = ma[200], np.r_[np.full(10, np.nan), ma[200][:-10]]
+    cp = np.r_[np.nan, c[:-1]]
+    ok = np.isfinite(m200_10) & np.isfinite(atr)
+    falling = ok & (m200 < m200_10)
+    if mode == "daily":
+        bar_txt = (pd.to_datetime(d["ts_utc"], unit="s", utc=True).dt.tz_convert("America/New_York").dt.strftime("%m-%d") + " 일봉").tolist()
+        exit_line, exit_name = ma[50], "50일선"
+        short = falling & (cp >= np.r_[np.nan, m200[:-1]]) & (c < m200)
+        near = falling & (c >= m200) & ((c - m200) / atr <= 0.3) & (c < cp)
+        short_txt = "200일선이 내려가는 중 종가가 200일선 아래로 마감"
+        near_txt = lambda i: f"200일선({m200[i]:,.{spec['decimals']}f}) 바로 위까지 내려옴 → 아래로 마감하면 숏 신호"  # noqa: E731
+    else:
+        bar_txt = d["time_kst"].tolist()
+        exit_line, exit_name = ma[20], "20선"
+        gap = (ma[20] - ma[40]) / atr
+        gap1 = np.r_[np.nan, gap[:-1]]
+        down = falling & (c < m200)
+        short = down & (np.r_[np.nan, ma[20][:-1]] >= np.r_[np.nan, ma[40][:-1]]) & (ma[20] < ma[40])
+        near = down & (ma[20] >= ma[40]) & (gap <= 0.25) & (gap < gap1)
+        short_txt = "200선 아래·하락 중 20선이 40선 아래로 (데드크로스)"
+        near_txt = lambda i: f"200선 아래·하락 중 20선이 40선 바로 위까지 내려옴 (간격 {gap[i]:.2f} ATR) → 뚫으면 숏 신호"  # noqa: E731
+    tick, tv, mtv, dec = spec["tick"], spec["tick_value"], spec["micro_tick_value"], spec["decimals"]
+    events: list[dict] = []
+    trades: list[dict] = []
+
+    def ev(i, kind, text, price):
+        e = dict(ts=int(ts[i]), bar_kst=bar_txt[i], kind="S_" + kind, text=text, price=round(float(price), dec), strategy="숏",
+                 daily=(mode == "daily"))
+        if kind == "SHORT":
+            e["atr"] = float(atr[i])
+        events.append(e)
+
+    pos, pending_short, pending_cover = None, None, False
+    was_near = was_near_cover = False
+    for i in range(210, n):
+        if pos is None:
+            if pending_short is not None:
+                a = atr[pending_short]
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] + SHORT_STOP_ATR * a, risk=max(SHORT_STOP_ATR * a, tick * 5))
+                pending_short = None
+                was_near_cover = False
+            else:
+                if short[i]:
+                    pending_short = i
+                    ev(i, "SHORT", f"{short_txt} → 다음 봉 시가 숏(매도 진입) · 손절 {c[i] + SHORT_STOP_ATR * atr[i]:,.{dec}f}", c[i])
+                    was_near = False
+                else:
+                    if near[i] and not was_near:
+                        ev(i, "SHORT_NEAR", near_txt(i), c[i])
+                    was_near = bool(near[i])
+                continue
+        p = pos
+        if pending_cover:
+            p["exit"], p["why"], p["xi"] = o[i], "되사기", i
+            pending_cover = False
+        elif (i > p["ei"] and o[i] >= p["stop"]) or h[i] >= p["stop"]:
+            px = o[i] if (i > p["ei"] and o[i] >= p["stop"]) else p["stop"]
+            p["exit"], p["why"], p["xi"] = px, "손절", i
+            ev(i, "STOP", f"숏 손절선({p['stop']:,.{dec}f}) 도달 → 되사서 정리", px)
+        elif c[i] > exit_line[i]:
+            pending_cover = True
+            ev(i, "COVER", f"종가가 {exit_name}({exit_line[i]:,.{dec}f}) 위 → 다음 봉 시가 되사기(숏 청산)", c[i])
+        else:
+            nc = (exit_line[i] - c[i]) / atr[i] <= 0.3 and c[i] > cp[i]
+            if nc and not was_near_cover:
+                ev(i, "COVER_NEAR", f"가격이 {exit_name}({exit_line[i]:,.{dec}f}) 바로 아래까지 올라옴 → 위로 마감하면 되사기", c[i])
+            was_near_cover = bool(nc)
+        if "exit" in p:
+            raw_ticks = (p["entry"] - p["exit"]) / tick - 2 - (1 if p["why"] == "손절" else 0)
+            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
+                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            pos = None
+    last = n - 1
+    if pos is not None:
+        px = float(df["close"].iat[-1])
+        state = dict(status="숏 보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+                     line=round(float(exit_line[last]), dec), line_name=exit_name,
+                     r_now=round((pos["entry"] - px) / pos["risk"], 2), micro_now=round((pos["entry"] - px) / tick * mtv, 1), pending=pending_cover)
+    elif pending_short is not None:
+        state = dict(status="숏 신호", note="다음 봉 시가 숏 예정", ref=round(c[pending_short], dec))
+    else:
+        state = dict(status="없음", down=bool(falling[last] and c[last] < m200[last]) if np.isfinite(m200[last]) else None,
+                     dist200_pct=round((c[last] / m200[last] - 1) * 100, 2) if np.isfinite(m200[last]) else None)
+    return dict(events=events, trades=trades, state=state)
+
+
 def bt_summary(trades: list[dict]) -> dict[str, Any]:
     if not trades:
         return dict(n=0)
@@ -553,7 +656,9 @@ def chart_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, mon
           "L_BUY": ("belowBar", "#40c4ff", "arrowUp", "사다리 매수"), "L_SELL": ("aboveBar", "#ff80ab", "arrowDown", "사다리 매도"),
           "L_STOP": ("aboveBar", "#ff1744", "square", "사다리 손절"),
           "R_BUY": ("belowBar", "#b388ff", "arrowUp", "120회복 매수"), "R_SELL": ("aboveBar", "#ea80fc", "arrowDown", "120회복 매도"),
-          "R_STOP": ("aboveBar", "#ff1744", "square", "120회복 손절")}
+          "R_STOP": ("aboveBar", "#ff1744", "square", "120회복 손절"),
+          "S_SHORT": ("aboveBar", "#ff6d00", "arrowDown", "숏"), "S_COVER": ("belowBar", "#76ff03", "arrowUp", "되사기"),
+          "S_STOP": ("belowBar", "#ff1744", "square", "숏 손절")}
     out["markers"] = [dict(time=e["ts"] + KST_OFFSET, position=mk[e["kind"]][0], color=mk[e["kind"]][1], shape=mk[e["kind"]][2],
                            text=mk[e["kind"]][3]) for e in events if e["ts"] + KST_OFFSET >= t0 and e["kind"] in mk]
     return out
@@ -571,6 +676,13 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     res = run_rules(df60, spec)
     lad = run_ladder(df60, spec, "gc") if sym in LADDER_SYMBOLS else None
     rec = run_ladder(df60, spec, "reclaim") if sym in RECLAIM_SYMBOLS else None
+    sh = None
+    if SHORT_MODE.get(sym) == "hourly":
+        sh = run_short(df60, spec, "hourly")
+    elif SHORT_MODE.get(sym) == "daily":
+        dd = yahoo_history(sym, "2y", "1d")
+        if len(dd) > 230:
+            sh = run_short(indicators(dd, 18 * 3600), spec, "daily")   # 일봉 = 뉴욕 0시 표기, 17시 마감 → 18시 뒤 완성
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
@@ -614,6 +726,8 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         rolls=[dict(time_kst=pd.to_datetime(e["ts_utc"] + KST_OFFSET, unit="s").strftime("%Y-%m-%d %H:%M"),
                     spread=round(e["spread"], spec["decimals"]), method=e["method"]) for e in applied][-6:],
     )
+    if sh and SHORT_MODE.get(sym) == "hourly":
+        extra_events += sh["events"]          # 1시간봉 숏만 차트 표시 (일봉 숏은 표 · 알림으로)
     charts = {"60m": chart_payload(df60, res["events"] + extra_events, 1100, spec["decimals"], month_bars=480)}   # 약 7주, 최장기선=1달(약 480봉)
     if not df15.empty:
         charts["15m"] = chart_payload(df15, [], 2400, spec["decimals"], month_bars=1900)   # 약 1달
@@ -626,4 +740,10 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         summary["reclaim"] = dict(state=rec["state"], backtest=bt_summary(rec["trades"]), recent_events=rec["events"][-10:][::-1],
                                   rule=f"120선 아래 {RECLAIM_BELOW}봉 이상 → 돌파 후 {RECLAIM_HOLD}봉 버티면 매수 · 매도선 30→100→250 계단식 · 비상 손절 4 ATR")
         summary["_reclaim_trades"] = rec["trades"]
+    if sh:
+        summary["short"] = dict(state=sh["state"], backtest=bt_summary(sh["trades"]), recent_events=sh["events"][-10:][::-1],
+                                rule=SHORT_RULE[SHORT_MODE[sym]], mode=SHORT_MODE[sym])
+        summary["_short_trades"] = sh["trades"]
+        if SHORT_MODE.get(sym) == "daily":
+            extra_events = extra_events + sh["events"]
     return summary, charts, rolls, res["events"] + extra_events
