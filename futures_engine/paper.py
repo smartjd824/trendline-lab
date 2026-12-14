@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from signfmt import pl_usd
 import pandas as pd
 
 KST = timezone(timedelta(hours=9))
@@ -115,8 +116,8 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
             f"📒 <b>가상 매매 결과 · {BOOK_LABEL[key]}</b> (신호 받고 10분 뒤 체결 가정)\n"
             f"{spec['icon']} <b>{spec['name']}</b> {label} · {spec['micro']} {len(closing)}계약\n"
             f"   매수 {pos['entry']:,.{spec['decimals']}f} ({pos['entry_kst']}) → 매도 {px:,.{spec['decimals']}f} ({fill_kst})\n"
-            f"   이번 손익 <b>{'+' if usd >= 0 else ''}${usd:,.0f}</b>" + (f" ({'+' if r >= 0 else ''}{r:.2f}R)" if r is not None else "") + "\n"
-            f"   이 전략 누적 가상 손익 <b>{'+' if tot >= 0 else ''}${tot:,.0f}</b> · {len(b['closed'])}건 중 이익 {wins}건")
+            f"   이번 손익 <b>{pl_usd(usd)}</b>" + (f" ({'+' if r > 0 else ''}{r:.2f}R)" if r is not None else "") + "\n"
+            f"   이 전략 누적 가상 손익 <b>{pl_usd(tot)}</b> · {len(b['closed'])}건 중 이익 {wins}건 · 손해 {len(b['closed']) - wins}건")
     b["queue"] = keep
     return msgs
 
@@ -129,7 +130,7 @@ def open_line(state: dict, s: dict, key: str = BOOK_SLOPE) -> str | None:
     n = len(pos["units"])
     usd = (s["price"] - pos["entry"]) / s["tick"] * s["micro_tick_value"] * n
     return (f"📒 가상 보유: {s['micro']} {n}계약 @ {pos['entry']:,} ({pos['entry_kst']}) → 현재 {s['price']:,} "
-            f"({'+' if usd >= 0 else ''}${usd:,.0f}, 비용 전) · 확정은 이 알림 10분 뒤 가격으로")
+            f"({pl_usd(usd)}, 비용 전) · 확정은 이 알림 10분 뒤 가격으로")
 
 
 def summary(state: dict, key: str = BOOK_SLOPE) -> dict[str, Any]:

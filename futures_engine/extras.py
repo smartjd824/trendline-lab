@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from signfmt import pl_usd
 import base64
 import hashlib
 import json
@@ -145,4 +146,4 @@ def position_line(s: dict, pos: dict) -> str:
     pnl = (s["price"] - pos["entry"]) / s["tick"] * tv * pos["qty"]
     name = s["micro"] if pos["size"] == "micro" else s["code"]
     stop_txt = f" · 내 손절 {pos['stop']:,}" if pos.get("stop") else ""
-    return f"💼 내 포지션: {name} {pos['qty']}계약 @ {pos['entry']:,} → 현재 {s['price']:,} ({'+' if pnl >= 0 else ''}${pnl:,.0f}){stop_txt}"
+    return f"💼 내 포지션: {name} {pos['qty']}계약 @ {pos['entry']:,} → 현재 {s['price']:,} ({pl_usd(pnl)}){stop_txt}"

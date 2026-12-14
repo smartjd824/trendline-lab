@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from signfmt import mark
 import argparse
 import html
 import json
@@ -153,7 +154,7 @@ def fmt_state(s: dict) -> str:
         return base + f"관망 ({cond}, 20일선 기울기 {st.get('s20')})"
     if st["status"] == "매수 신호":
         return base + f"🟢 매수 신호 — 다음 봉 시가 매수 (손절 {st['stop']:,})"
-    return base + f"💼 {st['status']} · 진입 {st['entry']:,} · 손절 {st['stop']:,} · 현재 {st['r_now']:+.2f}R"
+    return base + f"💼 {st['status']} · 진입 {st['entry']:,} · 손절 {st['stop']:,} · 현재 {mark(st['r_now'], 2)} {st['r_now']:+.2f}R"
 
 
 def main() -> int:

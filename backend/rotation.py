@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from signfmt import mark, pct, pl_pct
 import numpy as np
 import pandas as pd
 
@@ -155,13 +156,13 @@ def format_rotation_report(rot: dict[str, Any], markets: list[str] | None = None
             f"  {labels.get(mkt, mkt)} [{m['label']}] 지수필터 {reg} · 보유 {len(m['holdings'])}/{m['slots']} · 현금 {m['cash_pct']:.0f}%"
         )
         lines.append(
-            f"    누적 {ps['ret']:+.0f}% (단순보유 {bs['ret']:+.0f}%) · 올해 {py['ret']:+.1f}% (단순보유 {by['ret']:+.1f}%) · MDD {ps['mdd']:.0f}%"
+            f"    누적 {pl_pct(ps['ret'], 0)} (단순보유 {pct(bs['ret'], 0)}) · 올해 {pl_pct(py['ret'])} (단순보유 {pct(by['ret'])}) · 최대낙폭 {pct(ps['mdd'], 0)}"
         )
         buys = ", ".join(x["name"] for x in m["orders_next_open"]["buy"]) or "없음"
         sells = ", ".join(x["name"] for x in m["orders_next_open"]["sell"]) or "없음"
         lines.append(f"    ▶ 다음 시가 매수: {buys}")
         lines.append(f"    ▶ 다음 시가 매도: {sells}")
-        top = ", ".join(f"{h['name']}({h['return_pct']:+.0f}%)" for h in m["holdings"][:6])
+        top = ", ".join(f"{h['name']}({mark(h['return_pct'], 0)}{pct(h['return_pct'], 0)})" for h in m["holdings"][:6])
         if top:
             lines.append(f"    보유: {top}" + (" …" if len(m["holdings"]) > 6 else ""))
 
@@ -172,17 +173,17 @@ def format_rotation_report(rot: dict[str, Any], markets: list[str] | None = None
             if markets and mkt not in markets:
                 continue
             b = m["bnh"]
-            bf = f"{b['since_freeze']['ret']:+.1f}%" if b["since_freeze"] else "-"
-            lines.append(f"  {labels.get(mkt, mkt)} (단순보유 고정후 {bf} · 올해 {b['ytd']['ret']:+.1f}%)")
+            bf = pct(b['since_freeze']['ret']) if b["since_freeze"] else "-"
+            lines.append(f"  {labels.get(mkt, mkt)} (단순보유 고정후 {bf} · 올해 {pct(b['ytd']['ret'])})")
             for r in m["rows"]:
-                sf = f"{r['since_freeze']['ret']:+.1f}%({r['forward_days']}일)" if r["since_freeze"] else "시작 전"
+                sf = f"{pl_pct(r['since_freeze']['ret'])}({r['forward_days']}일)" if r["since_freeze"] else "시작 전"
                 orders = []
                 if r["buy_next_open"]:
                     orders.append("매수 " + ", ".join(r["buy_next_open"][:4]) + ("…" if len(r["buy_next_open"]) > 4 else ""))
                 if r["sell_next_open"]:
                     orders.append("매도 " + ", ".join(r["sell_next_open"][:4]) + ("…" if len(r["sell_next_open"]) > 4 else ""))
                 lines.append(
-                    f"    · {r['label']}: 고정후 {sf} · 올해 {r['ytd']['ret']:+.1f}% · 누적 {r['since_start']['ret']:+.0f}% · MDD {r['since_start']['mdd']:.0f}% · 보유 {r['holdings']}"
+                    f"    · {r['label']}: 고정후 {sf} · 올해 {pct(r['ytd']['ret'])} · 누적 {pct(r['since_start']['ret'], 0)} · 최대낙폭 {pct(r['since_start']['mdd'], 0)} · 보유 {r['holdings']}"
                     + (f" · {' / '.join(orders)}" if orders else "")
                 )
     return lines

@@ -17,6 +17,7 @@ Telegram parse_mode=HTML 용 — 동적 텍스트는 모두 이스케이프.
 
 from __future__ import annotations
 
+from signfmt import pct, pl_pct
 import html
 import json
 import os
@@ -164,7 +165,7 @@ def build_brief(scan: dict[str, Any], session: str = "AFTERNOON", holdings: list
     L.append("<b>💼 내 보유종목</b>")
     if my_rows:
         for lvl, lab, why, pnl, it in my_rows:
-            L.append(f"{lab} {e(it['name'])} {_price(it['close'], it.get('currency', 'USD'))} · 수익 {pnl:+.1f}% — {e(why)}")
+            L.append(f"{lab} {e(it['name'])} {_price(it['close'], it.get('currency', 'USD'))} · 수익 {pl_pct(pnl)} — {e(why)}")
     elif holdings:
         L.append("  등록 종목의 시세를 찾지 못했습니다 (종목 구성에서 빠졌을 수 있음)")
     else:
@@ -284,14 +285,14 @@ def build_brief(scan: dict[str, Any], session: str = "AFTERNOON", holdings: list
         started = any(r.get("since_freeze") for m in markets if m in cmp_ for r in cmp_[m]["rows"])
         key = "since_freeze" if started else "ytd"
         L.append(f"<b>🧪 규칙 비교</b> <i>({'고정 후' if started else '올해'} 수익률 · 고정 후 성과가 진짜 검증)</i>")
-        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "E 사다리 매도": "사다리", "A 기울기": "기울기", "C 정배열": "정배열"}
+        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "E 사다리 매도": "사다리", "A 기울기": "기울기", "C 정배열": "정배열", "F 규칙 섞기": "섞기"}
         for m in markets:
             if m not in cmp_:
                 continue
             c = cmp_[m]
-            parts = [f"{short.get(r['label'], r['label'])} {r[key]['ret']:+.1f}%" if r.get(key) else f"{short.get(r['label'], r['label'])} -" for r in c["rows"]]
+            parts = [f"{short.get(r['label'], r['label'])} {pl_pct(r[key]['ret'])}" if r.get(key) else f"{short.get(r['label'], r['label'])} -" for r in c["rows"]]
             b = c["bnh"].get(key)
-            parts.append(f"단순보유 {b['ret']:+.1f}%" if b else "단순보유 -")
+            parts.append(f"단순보유 {pct(b['ret'])}" if b else "단순보유 -")
             L.append(f"{MKT[m]} " + " · ".join(parts))
         L.append("")
 
