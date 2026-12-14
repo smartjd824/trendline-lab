@@ -24,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from futures_engine.engine import FUTURES, analyze_symbol
+from futures_engine.engine import FUTURES, SLOPE_ALERT_SYMBOLS, analyze_symbol
 from futures_engine import paper
 from futures_engine.extras import (decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd,
                                    position_line, upcoming)
@@ -193,7 +193,8 @@ def main() -> int:
         summaries.append(summ)
         (out / f"chart_{spec['code']}.json").write_text(json.dumps(charts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         # 전략별 중복 방지 기준점 (기울기 = 종목 기호, 사다리 = '종목|ladder')
-        groups = [(spec["symbol"], [e for e in events if not e.get("strategy")])] + \
+        slope_evs = [e for e in events if not e.get("strategy")] if spec["symbol"] in SLOPE_ALERT_SYMBOLS else []
+        groups = [(spec["symbol"], slope_evs)] + \
             [(spec["symbol"] + suf, [e for e in events if e.get("strategy") == nm]) for nm, suf in STRAT_SUFFIX.items()]
         for strat_key, evs in groups:
             if not evs and strat_key not in last_ts:

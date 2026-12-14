@@ -117,7 +117,8 @@ ENTRIES = ["REV_BULL", "REV_ANY", "REV_OR_X200", "REV_OR_TREND", "TREND", "GC_OR
 EXITS = ["LL", "LL_AND_MA200", "SL_AND_MA20", "MA20x3", "MA50x2", "MA200x2", "DEAD", "LL_OR_DEAD", "HARD", "SLOW"]
 # Market regime use:  --  none | RG  entry filter | RGX entry filter + liquidate all when regime turns off
 REGIMES = ["--", "RG", "RGX"]
-REGIME_DEFS = ["MA200", "TL"]  # how the index regime is defined (see regime_series)
+REGIME_DEFS = ["MA200", "TL"]  # how the index regime is defined (see regime_series) — 연구용 그리드
+PANEL_REGIMES = ["MA200", "TL", "TLF", "MA50"]  # 패널에 미리 계산해 두는 지수 필터 (TLF·MA50 = 빠른 재진입 연구용)
 
 
 @dataclass(frozen=True)
@@ -316,6 +317,12 @@ def regime_series(fi: F, kind: str) -> np.ndarray:
                     state = True
                 st[t] = state
             return st
+        if kind == "TLF":
+            # 빠른 재진입: TL 상태이거나, 지수가 20선 위 + 20선 상승 + 50선 위
+            fast = (fi.c > fi.ma20) & (fi.ma20 > shift(fi.ma20, 3)) & (fi.c > fi.ma50)
+            return regime_series(fi, "TL") | np.nan_to_num(fast).astype(bool)
+        if kind == "MA50":
+            return (fi.c > fi.ma50) & (fi.ma50 > shift(fi.ma50, 5))
     raise ValueError(kind)
 
 
@@ -345,7 +352,7 @@ class Lab:
         fp = F(**cols)
         di, fi = self.feats[REGIME_INDEX[m]]
         regimes = {}
-        for kind in REGIME_DEFS:
+        for kind in PANEL_REGIMES:
             r = pd.Series(regime_series(fi, kind).astype(float), index=di).reindex(cal).ffill().fillna(0).to_numpy() > 0
             regimes[kind] = r
         p = {"cal": cal, "syms": syms, "F": fp, "regimes": regimes, "ppy": 365 if m == "CRYPTO" else 252}

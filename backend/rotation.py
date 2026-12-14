@@ -45,7 +45,10 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
         ytd = np.array([str(d).startswith(year) for d in cal])
         fwd = cal >= ROTATION_FREEZE_DATE
         rows = []
+        rets: dict[str, np.ndarray] = {}
         for cid, c in ROTATION_CANDIDATES.items():
+            if c.get("mix"):
+                continue
             cfg = Cfg.parse(c["rules"][mkt])
             sim = simulate(p, cfg, spec["slots"], COST[mkt], return_state=True, liquidate_end=False)
             st = sim["state"]
@@ -57,6 +60,23 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
                 "since_freeze": _perf_mask(sim["r"], fwd, ppy), "forward_days": int(fwd.sum()),
                 "holdings": len(st["held"]), "cash_pct": round(st["cash_weight"] * 100, 1),
                 "buy_next_open": nm(st["buy_next_open"]), "sell_next_open": nm(st["sell_next_open"]),
+            })
+            rets[cid] = sim["r"]
+        # 규칙 섞기 후보: 구성 규칙 일간 수익의 평균 (자금을 똑같이 나눔)
+        for cid, c in ROTATION_CANDIDATES.items():
+            parts = [x for x in c.get("mix", []) if x in rets]
+            if not parts:
+                continue
+            r = np.mean([rets[x] for x in parts], axis=0)
+            sub = [x for x in rows if x["id"] in parts]
+            rows.append({
+                "id": cid, "label": c["label"], "rule": c["rules"][mkt], "alert": bool(c.get("alert")), "mix": parts,
+                "holdings_names": sorted({n for x in sub for n in x["holdings_names"]}),
+                "since_start": _perf(r, ppy), "ytd": _perf(r[ytd], ppy),
+                "since_freeze": _perf_mask(r, fwd, ppy), "forward_days": int(fwd.sum()),
+                "holdings": round(float(np.mean([x["holdings"] for x in sub])), 1),
+                "cash_pct": round(float(np.mean([x["cash_pct"] for x in sub])), 1),
+                "buy_next_open": [], "sell_next_open": [],
             })
         out["markets"][mkt] = {
             "slots": spec["slots"], "as_of": str(cal[-1]), "rows": rows,

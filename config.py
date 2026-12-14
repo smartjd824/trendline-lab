@@ -57,8 +57,10 @@ ROTATION_RULES: dict[str, dict[str, Any]] = {
     "US": {"rule": "GC_OR_REV|S20N|RGX@TL", "slots": 20,
            "label": "골든크로스/장기상단돌파 + 20일선꺾임매도 + 지수필터",
            "basis": "최근2년(고를 때 안 봄) 연+16.4% MDD-22% Sh0.73 (이전 규칙 연+14.1% MDD-23% Sh0.65, B&H 연+19.1% MDD-37%)"},
-    "CRYPTO": {"rule": "GC_OR_REV|MA20x3|RG@TL", "slots": 20,
-               "label": "골든크로스/장기상단돌파 + 20일선3일이탈 + BTC필터", "basis": "워크포워드 2022~26: 연+12.8% MDD-52% (B&H 연-9.4% MDD-75%)"},
+    "CRYPTO": {"rule": "GC_OR_REV|MA20x3|RGX@MA50", "slots": 20,
+               "label": "골든크로스/장기상단돌파 + 20일선3일이탈 + BTC 50일선 필터",
+               "basis": "2026-12 점검: BTC 50일선 위·상승일 때만 보유 — 학습 연+151.7% Sh2.36 (이전 TL필터 +149.3% Sh2.02) · "
+                        "최근2년(고를 때 안 봄) 연+7.2% MDD-36% (이전 -9.2% MDD-52%, B&H MDD-75%)"},
 }
 
 
@@ -68,18 +70,22 @@ ROTATION_FREEZE_DATE = "2026-11-27"
 ROTATION_CANDIDATES: dict[str, dict[str, Any]] = {
     "CURRENT": {"label": "현재 규칙", "desc": "시장별 고정 규칙 (위 ROTATION_RULES)",
                 "rules": {m: v["rule"] for m, v in ROTATION_RULES.items()}},
-    "PREV": {"label": "이전 규칙(11-27)", "desc": "12-02 변경 전 규칙 (코스닥 추세보유·늦은매도, 미국 50일선이탈 매도) — 바꾼 규칙과 계속 비교",
+    "PREV": {"label": "이전 규칙(11-27)", "desc": "12-02 변경 전 규칙 (코스닥 추세보유·늦은매도, 미국 50일선이탈 매도, 코인 BTC 추세선 필터) — 바꾼 규칙과 계속 비교",
              "rules": {"KOSPI": "PB_TREND_REV|SLOW|RGX@TL", "KOSDAQ": "PB_TREND_REV|SLOW|RGX@TL",
                        "US": "GC_OR_REV|MA50x2|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
     "LADDER": {"label": "E 사다리 매도", "alert": True,
                "desc": "매도를 사다리(계단식, 한 번 올라간 단계 유지 + 비상 손절 4ATR)로: 코스피 지금 매수+30-100-250, 코스닥 지금 매수+20-40-80, "
                        "미국 사다리 매수(준비 5>40>20 뒤 20↗40 골든크로스)+20-40-80 · 코인은 현재 규칙과 같음",
                "rules": {"KOSPI": "PB_TREND_REV|LAD_30_100_250|RGX@TL", "KOSDAQ": "GCI|LAD_20_40_80|RGX@TL",
-                         "US": "LGC|LAD_20_40_80|RGX@TL", "CRYPTO": "GC_OR_REV|MA20x3|RG@TL"}},
+                         "US": "LGC|LAD_20_40_80|RGX@TL", "CRYPTO": ROTATION_RULES["CRYPTO"]["rule"]}},
     "SLOPE": {"label": "A 기울기", "desc": "매수: 20일선 5일 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
               "rules": {m: "SLOPE|SLP2|RGX@TL" for m in ROTATION_RULES}},
     "ORDER": {"label": "C 정배열", "desc": "매수: 5>20>40 정배열 & 20일선 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
               "rules": {m: "ORD5_20_40|SLP2|RGX@TL" for m in ROTATION_RULES}},
+    "MIX": {"label": "F 규칙 섞기", "mix": ["CURRENT", "LADDER", "SLOPE", "ORDER"],
+            "desc": "현재·E·A·C 네 규칙에 자금을 똑같이 나눠 운용 (규칙 하나에 운을 걸지 않음) — 주문은 각 규칙 주문을 1/4씩. "
+                    "2026-12 점검 최근2년: 코스피 연+53.8% MDD-41% (현재 +42.8% MDD-48%), 코스닥 +50.8% MDD-29% (현재 +43.1% MDD-34%)",
+            "rules": {m: "섞기: 현재+E+A+C" for m in ROTATION_RULES}},
 }
 
 

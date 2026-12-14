@@ -378,6 +378,7 @@ def run_rules(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
 # ------------------------------------------------------------------ 사다리 전략 (금 전용, 12-02 연구)
 LADDER_SYMBOLS = ("GC=F",)           # 사다리 전략 (준비+골든크로스 매수) — 금만
 RECLAIM_SYMBOLS = ("NQ=F", "GC=F", "CL=F")   # 120선 회복 전략 — 3종목
+SLOPE_ALERT_SYMBOLS = ("NQ=F", "CL=F")   # 기울기 전략 알림 — 금은 끔 (2026-12 점검: 금 기울기 최근 1년 손해, 금은 사다리·120선 회복만)
 RECLAIM_BELOW, RECLAIM_HOLD = 10, 3   # 120선 아래 10봉 이상 → 돌파 후 3봉 연속 위 마감
 LADDER_LINES = (30, 100, 250)
 LADDER_STOP_ATR = 4.0
@@ -592,7 +593,8 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     day_open = float(sess["open"].iat[0]) if len(sess) else float(df60["close"].iat[-2])
     summary = dict(
         symbol=sym, code=spec["code"], micro=spec["micro"], name=spec["name"], icon=spec["icon"],
-        exit_rule=("기울기 꺾이면 절반 → 200일선 아래 마감이면 나머지" if spec["exit_mode"] == "half" else "기울기 꺾이면 전부 매도"),
+        exit_rule=("기울기 꺾이면 절반 → 200일선 아래 마감이면 나머지" if spec["exit_mode"] == "half" else "기울기 꺾이면 전부 매도") + ("" if sym in SLOPE_ALERT_SYMBOLS else " · 🔕 알림 꺼짐(사다리·120선 회복만 알림)"),
+        slope_alert=sym in SLOPE_ALERT_SYMBOLS,
         price=round(float(last["close"]), spec["decimals"]), time_kst=str(last["time_kst"]),
         live_partial=not bool(last["complete"]),
         day_chg_pct=round((float(last["close"]) / day_open - 1) * 100, 2),
