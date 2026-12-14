@@ -82,6 +82,14 @@ ROTATION_CANDIDATES: dict[str, dict[str, Any]] = {
               "rules": {m: "SLOPE|SLP2|RGX@TL" for m in ROTATION_RULES}},
     "ORDER": {"label": "C 정배열", "desc": "매수: 5>20>40 정배열 & 20일선 상승 & 200일선 평평/상승 · 매도: 20일선 5일 -2% · 지수필터",
               "rules": {m: "ORD5_20_40|SLP2|RGX@TL" for m in ROTATION_RULES}},
+    "RANK_D20": {"label": "G 20선 이격순", "rank": {"KOSPI": "D20"},
+                 "desc": "코스피만: 현재 규칙과 매수·매도는 같고, 빈 칸에 넣을 종목을 120일 수익률 순 대신 '20선 위로 많이 올라간 순(20선 이격 ÷ ATR)'으로 고름. "
+                         "2026-12 시험: 코스피 현재 규칙 연 36.8% → 49.0%, 샤프 2020~21·2022~23·2024~ 모두 개선 (다른 시장은 효과 없어 현재 규칙과 같음)",
+                 "rules": {m: v["rule"] for m, v in ROTATION_RULES.items()}},
+    "RANK_HI52": {"label": "H 신고가 근접순", "rank": {"KOSPI": "HI52", "US": "HI52"},
+                  "desc": "코스피·미국: 현재 규칙과 매수·매도는 같고, 빈 칸에 넣을 종목을 '52주 최고가에 가까운 순(종가 ÷ 252일 최고가)'으로 고름. "
+                          "2026-12 시험: 코스피 연 36.8% → 44.8%·낙폭 -48% → -45%(세 기간 모두 연복리·샤프↑), 미국 샤프 1.52 → 1.60(세 기간 모두↑)",
+                  "rules": {m: v["rule"] for m, v in ROTATION_RULES.items()}},
     "MIX": {"label": "F 규칙 섞기", "mix": ["CURRENT", "LADDER", "SLOPE", "ORDER"],
             "desc": "현재·E·A·C 네 규칙에 자금을 똑같이 나눠 운용 (규칙 하나에 운을 걸지 않음) — 주문은 각 규칙 주문을 1/4씩. "
                     "2026-12 점검 최근2년: 코스피 연+53.8% MDD-41% (현재 +42.8% MDD-48%), 코스닥 +50.8% MDD-29% (현재 +43.1% MDD-34%)",

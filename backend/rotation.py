@@ -51,11 +51,12 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
             if c.get("mix"):
                 continue
             cfg = Cfg.parse(c["rules"][mkt])
-            sim = simulate(p, cfg, spec["slots"], COST[mkt], return_state=True, liquidate_end=False)
+            rank = (c.get("rank") or {}).get(mkt, "MOM")
+            sim = simulate(p, cfg, spec["slots"], COST[mkt], return_state=True, liquidate_end=False, rank=rank)
             st = sim["state"]
             nm = lambda idx: [ASSET_MAP.get(syms[j], {"name": syms[j]})["name"] for j in idx]
             rows.append({
-                "id": cid, "label": c["label"], "rule": c["rules"][mkt], "alert": bool(c.get("alert")),
+                "id": cid, "label": c["label"], "rule": c["rules"][mkt] + ("" if rank == "MOM" else f" · 순위 {rank}"), "alert": bool(c.get("alert")),
                 "holdings_names": nm([h[0] for h in st["held"]]),
                 "since_start": _perf(sim["r"], ppy), "ytd": _perf(sim["r"][ytd], ppy),
                 "since_freeze": _perf_mask(sim["r"], fwd, ppy), "forward_days": int(fwd.sum()),

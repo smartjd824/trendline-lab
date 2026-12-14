@@ -50,8 +50,11 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "S_SHORT_NEAR": "🔻🟧 숏(매도 진입) 임박", "S_SHORT": "🔻🔴 숏(매도 진입) 신호", "S_COVER_NEAR": "🔻🟩 숏 되사기 임박",
              "S_COVER": "🔻🟢 숏 되사기(청산) 신호", "S_STOP": "🔻⛔ 숏 손절",
              "B_BUY_NEAR": "📈🟩 일봉 돌파 매수 임박", "B_BUY": "📈🟢 일봉 돌파 매수 신호", "B_SELL_NEAR": "📈🟧 일봉 돌파 매도 임박",
-             "B_SELL": "📈🔴 일봉 돌파 매도 신호", "B_STOP": "📈⛔ 일봉 돌파 손절"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout"}
+             "B_SELL": "📈🔴 일봉 돌파 전부 매도 신호", "B_STOP": "📈⛔ 일봉 돌파 손절",
+             "B_HALF": "📈🟡 일봉 돌파 절반 매도 (50일선)", "B_HALF_TL": "📈🟡 일봉 돌파 절반 매도 (추세선)",
+             "B_SELL_REST": "📈🔴 일봉 돌파 나머지 매도 (추세선)", "B_REST_NEAR": "📈🟥 일봉 돌파 추세선 매도 임박",
+             "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend"}
 
 
 def tg(method: str, token: str, **params):
@@ -143,7 +146,9 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     if e["kind"].startswith("S_"):
         txt += "\n   🧪 시험용 숏 전략 (" + ("크루드 일봉 · 하락장 보험용, 1년 1~2번" if e.get("daily") else "금 1시간봉 · 최근 2년만 검증") + ") — 가상 매매로 지켜보는 중"
     if e["kind"].startswith("B_"):
-        txt += "\n   📈 일봉 돌파 전략 (25년 검증 · 나스닥 26해 중 21해 플러스 · 1년 4~5번) — 가상 매매 기록 중"
+        txt += "\n   📈 일봉 돌파 전략 (2계약: 절반은 50일선, 나머지는 180일 추세선에서 매도 · 25년 검증 · 1년 4~5번) — 가상 매매 기록 중"
+    if e["kind"].startswith("T_"):
+        txt += "\n   🌊 참고 알림 (매매 기록 없음) — 큰 추세가 오는 해에 크게 벌었던 신호 (예: 2024년 금), 다른 해는 본전 근처"
     if e["kind"] in ("BUY", "BUY_NEAR"):
         txt += f"\n   손절 기준 1계약 위험: 마이크로 약 ${s['risk_micro']:,} · 표준 약 ${s['risk_std']:,}"
     if positions and s["code"] in positions:

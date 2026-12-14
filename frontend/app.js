@@ -2951,7 +2951,7 @@ async function renderFutDetail() {
   rows.push(`<div>200일선 대비 <b class="${st.dist200_pct >= 0 ? "pos" : "neg"}">${st.dist200_pct >= 0 ? "+" : ""}${st.dist200_pct}%</b> ${st.above200 ? "(위 — 매수 가능 구간)" : "(아래 — 매수 안 함 · 보유 중이면 나머지 매도)"} · RSI ${st.rsi}</div>`);
   rows.push(`<div class="muted">20일선 ${it.ma20} · 60일선 ${it.ma60} · 200일선 ${it.ma200} · 신호 판단 봉 ${st.signal_bar_kst}</div>`);
   if ((it.rolls || []).length) rows.push(`<div class="muted">🔁 월물 교체 보정: ${it.rolls.map((r) => `${r.time_kst} ${r.spread > 0 ? "+" : ""}${r.spread}${r.method === "estimate" ? "(추정)" : ""}`).join(", ")}</div>`);
-  for (const [key, title] of [["ladder", "🪜 사다리 전략"], ["reclaim", "🔄 120선 회복 전략"], ["short", "🔻 숏 전략 (시험)"], ["breakout", "📈 일봉 돌파 전략"]]) {
+  for (const [key, title] of [["ladder", "🪜 사다리 전략"], ["reclaim", "🔄 120선 회복 전략"], ["short", "🔻 숏 전략 (시험)"], ["breakout", "📈 일봉 돌파 전략"], ["bigtrend", "🌊 큰 추세 알림 (참고)"]]) {
     if (!it[key]) continue;
     const L = it[key], ls = L.state || {}, lb = L.backtest || {}, lv = L.live || {};
     let st = "";
@@ -2959,6 +2959,13 @@ async function renderFutDetail() {
     else if (ls.status === "매수 신호") st = `🟢 매수 신호 — 다음 봉 시가 매수 (기준가 ${ls.ref})`;
     else st = key === "ladder" ? `관망 · 준비 상태 ${ls.setup_recent ? "있음" : "없음"}${ls.gap_atr != null ? ` · 20선과 40선 간격 ${ls.gap_atr} ATR` : ""}` : "관망 · 120선 회복 신호 기다리는 중";
     if (key === "breakout" && ls.status === "없음") st = `관망 · 직전 20일 최고가 ${ls.high20 != null ? Number(ls.high20).toLocaleString() : "-"}${ls.dist_pct != null ? ` (지금 ${ls.dist_pct >= 0 ? "+" : ""}${ls.dist_pct}%)` : ""} — 위로 마감하면 매수`;
+    if (key === "bigtrend") {
+      st = ls.status === "진행 중"
+        ? `🌊 큰 추세 진행 중 · ${escHtml(ls.since)} 시작 (${Number(ls.start_px).toLocaleString()}) 뒤 <b class="${ls.gain_pct >= 0 ? "pos" : "neg"}">${ls.gain_pct >= 0 ? "+" : ""}${ls.gain_pct}%</b> · 끝 기준 180일 하단 추세선 ${ls.end_line != null ? Number(ls.end_line).toLocaleString() : "-"}`
+        : `관망 · 180일 상단 추세선 ${ls.up_line != null ? Number(ls.up_line).toLocaleString() : "-"}${ls.dist_pct != null ? ` (지금 ${ls.dist_pct >= 0 ? "+" : ""}${ls.dist_pct}%)` : ""} · 200일선 ${ls.bull ? "위·상승 ✅" : "조건 안 맞음"}`;
+      rows.push(`<div class="fut-ladder"><b>${title}</b> (${escHtml(L.rule || "")})<br>${st}<br><span class="muted">최근 2년 시작 신호 ${L.n_starts || 0}번 · 매매 기록 없는 참고 알림</span></div>`);
+      continue;
+    }
     if (key === "short") {
       if (ls.status === "숏 보유") st = `🔻 숏 보유 · 진입 ${escHtml(ls.entry_kst)} ${Number(ls.entry).toLocaleString()} · 되사기 기준 ${escHtml(ls.line_name)} ${Number(ls.line).toLocaleString()} 위 마감 · 손절 ${Number(ls.stop).toLocaleString()} · 지금 <b class="${ls.r_now >= 0 ? "pos" : "neg"}">${ls.r_now >= 0 ? "+" : ""}${ls.r_now}R</b>`;
       else if (ls.status === "숏 신호") st = `🔴 숏 신호 — 다음 봉 시가 숏 (기준가 ${ls.ref})`;
@@ -2972,8 +2979,10 @@ async function renderFutDetail() {
     L_BUY_NEAR: "🪜🟩 사다리 매수 임박", L_BUY: "🪜🟢 사다리 매수", L_SELL_NEAR: "🪜🟧 사다리 매도 임박", L_SELL: "🪜🔴 사다리 매도", L_STOP: "🪜⛔ 사다리 비상 손절",
     R_BUY_NEAR: "🔄🟩 120선 회복 매수 임박", R_BUY: "🔄🟢 120선 회복 매수", R_SELL_NEAR: "🔄🟧 120선 회복 매도 임박", R_SELL: "🔄🔴 120선 회복 매도", R_STOP: "🔄⛔ 120선 회복 비상 손절",
     S_SHORT_NEAR: "🔻🟧 숏 임박", S_SHORT: "🔻🔴 숏 진입", S_COVER_NEAR: "🔻🟩 되사기 임박", S_COVER: "🔻🟢 되사기", S_STOP: "🔻⛔ 숏 손절",
-    B_BUY_NEAR: "📈🟩 돌파 매수 임박", B_BUY: "📈🟢 돌파 매수", B_SELL_NEAR: "📈🟧 돌파 매도 임박", B_SELL: "📈🔴 돌파 매도", B_STOP: "📈⛔ 돌파 손절" };
-  const evAll = [...(it.recent_events || []), ...((it.ladder && it.ladder.recent_events) || []), ...((it.reclaim && it.reclaim.recent_events) || []), ...((it.short && it.short.recent_events) || []), ...((it.breakout && it.breakout.recent_events) || [])].sort((a, b) => b.ts - a.ts).slice(0, 16);
+    B_BUY_NEAR: "📈🟩 돌파 매수 임박", B_BUY: "📈🟢 돌파 매수", B_SELL_NEAR: "📈🟧 돌파 매도 임박", B_SELL: "📈🔴 돌파 전부 매도", B_STOP: "📈⛔ 돌파 손절",
+    B_HALF: "📈🟡 돌파 절반 매도(50일선)", B_HALF_TL: "📈🟡 돌파 절반 매도(추세선)", B_SELL_REST: "📈🔴 돌파 나머지 매도(추세선)", B_REST_NEAR: "📈🟥 추세선 매도 임박",
+    T_NEAR: "🌊 큰 추세 시작 임박", T_START: "🌊🚀 큰 추세 시작", T_END: "🌊🏁 큰 추세 끝" };
+  const evAll = [...(it.recent_events || []), ...((it.ladder && it.ladder.recent_events) || []), ...((it.reclaim && it.reclaim.recent_events) || []), ...((it.short && it.short.recent_events) || []), ...((it.breakout && it.breakout.recent_events) || []), ...((it.bigtrend && it.bigtrend.recent_events) || [])].sort((a, b) => b.ts - a.ts).slice(0, 16);
   $("futEvents").innerHTML = evAll
     .map((e) => `<tr><td>${e.bar_kst}</td><td>${kindTxt[e.kind] || e.kind}</td><td class="num">${Number(e.price).toLocaleString()}</td><td class="muted">${escHtml(e.text)}</td></tr>`)
     .join("") || `<tr><td class="muted">최근 신호 없음</td></tr>`;

@@ -147,7 +147,51 @@ def _atr(f: F) -> np.ndarray:
     return tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean().to_numpy()
 
 
+def tl_break_mask(f: F, mod: str) -> np.ndarray:
+    """상단 추세선 돌파 '이후' 조건. mod = TLS20 (단기 45일선 돌파가 최근 20일 안) / TLL20 (장기 180일선) / TLA20 (둘 중 하나)
+    / TLD20 (하락 중인 선만 — 반전 돌파). 숫자 = 최근 며칠 안."""
+    kind, k = mod[:3], int(mod[3:] or 20)
+    with np.errstate(invalid="ignore"):
+        bs, bl = cross_up(f.c, f.su), cross_up(f.c, f.lu)
+        if kind == "TLS":
+            b = bs
+        elif kind == "TLL":
+            b = bl
+        elif kind == "TLD":
+            b = (bs & (f.su_s < 0)) | (bl & (f.lu_s < 0))
+        else:
+            b = bs | bl
+    b = np.nan_to_num(b.astype(float))
+    bf = pd.DataFrame(b) if b.ndim == 2 else pd.Series(b)
+    return bf.rolling(k, min_periods=1).max().to_numpy() > 0
+
+
+def band_mask(f: F, mod: str) -> np.ndarray:
+    """'약한 조정' 구간 (매수 쉬기용). NBP = 20일 수익률 -4.5% ~ -1.2% · NBZ = 변동성 기준 (20일 수익률 ÷ (일간 변동성×√20)) -0.9 ~ -0.25."""
+    c = pd.DataFrame(f.c) if f.c.ndim == 2 else pd.Series(f.c)
+    r20 = (c / c.shift(20) - 1) * 100
+    if mod.startswith("NBZ"):
+        vol = (c.pct_change() * 100).rolling(60, min_periods=20).std() * np.sqrt(20)
+        z = (r20 / vol).to_numpy()
+        with np.errstate(invalid="ignore"):
+            return np.nan_to_num((z >= -0.9) & (z <= -0.25)).astype(bool)
+    v = r20.to_numpy()
+    with np.errstate(invalid="ignore"):
+        return np.nan_to_num((v >= -4.5) & (v <= -1.2)).astype(bool)
+
+
 def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    # 추세선 돌파 이후 조건: "GCI~TLA20" = GCI 매수 후보 중 최근 20일 안에 상단 추세선을 돌파한 종목만
+    if "~" in cfg.entry:
+        base, mod = cfg.entry.split("~", 1)
+        ent, ex = build_signals(f, Cfg(base, cfg.exit, cfg.regime, cfg.regime_def), regime)
+        if mod.startswith("NB"):
+            return ent & ~band_mask(f, mod), ex
+        if mod == "WK":   # 힘이 약한 매수 쉬기: 20선 이격 < 0.5 ATR 또는 20선 5일 기울기 < 0.25%
+            with np.errstate(invalid="ignore"):
+                weak = ((f.c - f.ma20) / _atr(f) < 0.5) | ((f.ma20 / shift(f.ma20, 5) - 1) * 100 < 0.25)
+            return ent & ~np.nan_to_num(weak).astype(bool), ex
+        return ent & tl_break_mask(f, mod), ex
     # 매수 규칙 합치기: "GCI+SLOPE" = 둘 중 하나라도 맞으면 매수 후보
     if "+" in cfg.entry:
         parts = cfg.entry.split("+")
@@ -371,11 +415,34 @@ def stats(r: np.ndarray, ppy: float) -> dict:
     return {"ret": tot * 100, "cagr": cagr * 100, "mdd": mdd * 100, "sharpe": float(np.mean(r) / sd * np.sqrt(ppy)) if sd > 0 else 0.0}
 
 
-def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False, liquidate_end: bool = True, liq_top: int | None = None) -> dict:
+def rank_key(fp: F, rank: str) -> np.ndarray:
+    """빈 칸에 넣을 매수 후보 순위 기준 (클수록 먼저). MOM = 120일 수익률(기본) · S20 = 20선 5일 기울기 · D20 = 20선 이격(ATR)
+    · Z20 = 20일 수익률 ÷ 변동성 · MIX = 날마다 MOM 순위와 S20 순위의 평균."""
+    c = pd.DataFrame(fp.c)
+    if rank == "MOM":
+        return fp.mom
+    s20 = (pd.DataFrame(fp.ma20) / pd.DataFrame(fp.ma20).shift(5) - 1).to_numpy()
+    if rank == "S20":
+        return s20
+    if rank == "D20":
+        return (fp.c - fp.ma20) / _atr(fp)
+    if rank == "Z20":
+        return ((c / c.shift(20) - 1) / (c.pct_change().rolling(60, min_periods=20).std() * np.sqrt(20))).to_numpy()
+    if rank == "HI52":   # 52주 최고가에 가까운 순 (종가 ÷ 252일 최고가)
+        return (c / pd.DataFrame(fp.h).rolling(252, min_periods=120).max()).to_numpy()
+    if rank == "MOM60":
+        return (c / c.shift(60) - 1).to_numpy()
+    if rank == "MIX":
+        return (pd.DataFrame(fp.mom).rank(axis=1, pct=True) + pd.DataFrame(s20).rank(axis=1, pct=True)).to_numpy()
+    raise ValueError(rank)
+
+
+def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False, liquidate_end: bool = True, liq_top: int | None = None,
+             rank: str = "MOM") -> dict:
     """K equal slots, signals at close → next-open fills, entries ranked by 120d momentum. Returns daily returns."""
     fp: F = p["F"]
     ENT, EX = build_signals(fp, cfg, p["regimes"][cfg.regime_def])
-    O, C, MOM = fp.o, fp.c, fp.mom
+    O, C, MOM = fp.o, fp.c, (fp.mom if rank == "MOM" else rank_key(fp, rank))
     T, N = C.shape
     if liq_top:  # 신규 진입은 '그 시점' 거래대금 상위 liq_top 종목으로 제한
         tvm = np.where(np.isfinite(fp.tv), fp.tv, -np.inf)

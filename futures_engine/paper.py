@@ -22,13 +22,14 @@ BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT, BOOK_BREAKOUT)
 BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략", BOOK_SHORT: "🔻 숏 전략(시험)",
               BOOK_BREAKOUT: "📈 일봉 돌파 전략"}
 BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT", "B_BUY")          # 진입 (숏은 매도 진입)
-SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP", "B_SELL", "B_STOP")   # 청산
+SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP", "B_SELL", "B_STOP", "B_HALF", "B_HALF_TL", "B_SELL_REST")   # 청산
 CLOSE_UNITS = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"],
                "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"],
-               "S_COVER": ["A", "B"], "S_STOP": ["A", "B"], "B_SELL": ["A", "B"], "B_STOP": ["A", "B"]}
+               "S_COVER": ["A", "B"], "S_STOP": ["A", "B"], "B_SELL": ["A", "B"], "B_STOP": ["A", "B"],
+               "B_HALF": ["A"], "B_HALF_TL": ["B"], "B_SELL_REST": ["B"]}
 LABEL = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절",
          "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절", "S_COVER": "되사기(숏 청산)", "S_STOP": "숏 손절",
-         "B_SELL": "매도", "B_STOP": "손절"}
+         "B_SELL": "전부 매도", "B_STOP": "손절", "B_HALF": "절반 매도(50일선)", "B_HALF_TL": "절반 매도(추세선)", "B_SELL_REST": "나머지 매도(추세선)"}
 STOP_KINDS = ("STOP", "L_STOP", "R_STOP", "S_STOP", "B_STOP")
 
 
@@ -97,7 +98,7 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
         if a["kind"] in BUY_KINDS:
             if pos:   # 이미 가상 보유 중이면 무시
                 continue
-            units = ["A"] if key != BOOK_SLOPE or spec["exit_mode"] != "half" else ["A", "B"]
+            units = ["A", "B"] if (key == BOOK_SLOPE and spec["exit_mode"] == "half") or key == BOOK_BREAKOUT else ["A"]
             risk = 1.5 * a["atr"] if a.get("atr") else None
             b["open"][a["code"]] = dict(entry=px, entry_kst=fill_kst, units=units, risk=risk, signal_kst=a["bar_kst"])
             continue
