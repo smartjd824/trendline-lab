@@ -1,0 +1,40 @@
+name: 주간 성적표 (일요일 저녁 텔레그램)
+
+on:
+  schedule:
+    # 일요일 20:13 KST (= 11:13 UTC) 예약 — 붐비면 조금 늦게 도착할 수 있음
+    - cron: "13 11 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly:
+    name: 주간 성적표 보내기
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 저장소 내려받기
+        uses: actions/checkout@v4
+
+      - name: 선물 가상 매매 기록 가져오기 (futures-data 브랜치)
+        run: |
+          mkdir -p futures_out
+          if git fetch --depth=1 origin futures-data; then
+            git archive FETCH_HEAD futures/state.json | tar -x -C futures_out
+          fi
+
+      - name: uv 설치
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 파이썬 패키지 설치
+        run: uv sync
+
+      - name: 주간 성적표 텔레그램 발송
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: uv run python weekly_report.py --futures-state futures_out/futures/state.json
