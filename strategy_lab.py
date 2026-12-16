@@ -448,7 +448,18 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
     pyr: (상승률, 추가 비중) — 산 종목이 그만큼 오르면 한 칸의 '추가 비중'만큼 한 번 더 삼 (예: (0.10, 0.5))"""
     fp: F = p["F"]
     ENT, EX = build_signals(fp, cfg, p["regimes"][cfg.regime_def])
-    O, C, MOM = fp.o, fp.c, (fp.mom if rank == "MOM" else rank_key(fp, rank))
+    if rank.startswith("THEME"):
+        # 테마 모멘텀: 날마다 같은 테마 종목들의 60일 수익률 평균의 순위와 내 120일 수익률 순위를 섞음 (THEME = 반반, THEMEONLY = 테마만)
+        from config import ASSET_MAP as _AM
+        th = np.array([_AM.get(s_, {}).get("theme", "") for s_ in p["syms"]])
+        r60 = pd.DataFrame(fp.c / pd.DataFrame(fp.c).shift(60).to_numpy() - 1)
+        tm = pd.DataFrame({t: r60.loc[:, th == t].mean(axis=1) for t in np.unique(th)})
+        tkey = tm[th].to_numpy()
+        tr = pd.DataFrame(tkey).rank(axis=1, pct=True).to_numpy()
+        KEY = tr if rank == "THEMEONLY" else tr + pd.DataFrame(fp.mom).rank(axis=1, pct=True).to_numpy()
+    else:
+        KEY = fp.mom if rank == "MOM" else rank_key(fp, rank)
+    O, C, MOM = fp.o, fp.c, KEY
     T, N = C.shape
     if liq_top:  # 신규 진입은 '그 시점' 거래대금 상위 liq_top 종목으로 제한
         tvm = np.where(np.isfinite(fp.tv), fp.tv, -np.inf)

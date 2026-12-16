@@ -863,6 +863,93 @@ def run_reversal(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     return dict(events=events, trades=trades, state=state)
 
 
+# ------------------------------------------------------------------ 눌림 반등 전략 (12-16 연구: research_new_ideas) — 나스닥만
+# 종가 > 200일선 & 2일 RSI < 10 → 다음 날 시가 매수 · 종가 > 5일선(또는 10일째) → 다음 날 시가 매도 · 비상 손절 3 ATR
+# 일봉 25년 나스닥: 216회 승률 71% 1회 +0.20R, 세 시대 모두 +14R 안팎 · 일봉 돌파와 월별 상관 -0.01 → 함께 운용 시 손익÷최대손실 6.2 → 19.4
+DIP_SYMBOLS = ("NQ=F",)
+DIP_STOP_ATR, DIP_MAX_HOLD = 3.0, 10
+DIP_RULE = "일봉: 200일선 위에서 2일 RSI < 10 (급한 눌림) → 다음 날 시가 매수 · 종가가 5일선 위면 매도(이익 실현) · 10일째엔 그냥 매도 · 비상 손절 3 ATR (1년 8~9번, 며칠짜리)"
+
+
+def run_dip(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
+    d = df[df["complete"]].reset_index(drop=True)
+    o, l, c = (d[k].to_numpy(float) for k in ("open", "low", "close"))
+    atr = d["atr"].to_numpy(float)
+    cs = d["close"]
+    dd = cs.diff()
+    g = dd.clip(lower=0).ewm(alpha=1 / 2, adjust=False, min_periods=2).mean()
+    ls = (-dd).clip(lower=0).ewm(alpha=1 / 2, adjust=False, min_periods=2).mean()
+    rsi2 = (100 - 100 / (1 + g / ls.replace(0, np.nan))).fillna(100).to_numpy()
+    ma200, ma5 = cs.rolling(200, min_periods=200).mean().to_numpy(), cs.rolling(5, min_periods=5).mean().to_numpy()
+    ts = d["ts_utc"].to_numpy(np.int64)
+    bar_txt = (pd.to_datetime(d["ts_utc"], unit="s", utc=True).dt.tz_convert("America/New_York").dt.strftime("%m-%d") + " 일봉").tolist()
+    n = len(c)
+    cp = np.r_[np.nan, c[:-1]]
+    with np.errstate(invalid="ignore"):
+        up = np.nan_to_num(c > ma200).astype(bool) & np.isfinite(atr)
+        buy = up & (rsi2 < 10)
+        near = up & (rsi2 >= 10) & (rsi2 < 25) & (c < cp)
+    tick, tv, mtv, dec = spec["tick"], spec["tick_value"], spec["micro_tick_value"], spec["decimals"]
+    events: list[dict] = []
+    trades: list[dict] = []
+
+    def ev(i, kind, text, price):
+        e = dict(ts=int(ts[i]), bar_kst=bar_txt[i], kind="P_" + kind, text=text, price=round(float(price), dec), strategy="반등", daily=True)
+        if kind == "BUY":
+            e["atr"] = float(atr[i])
+        events.append(e)
+
+    pos, pending_buy, pending_sell, was_near = None, None, None, False
+    for i in range(210, n):
+        if pos is None:
+            if pending_buy is not None:
+                a = atr[pending_buy]
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - DIP_STOP_ATR * a, risk=max(1.5 * a, tick * 5))
+                pending_buy = None
+            elif buy[i]:
+                pending_buy = i
+                ev(i, "BUY", f"200일선 위에서 2일 RSI {rsi2[i]:.0f} (10 아래 급한 눌림) → 다음 날 시가 매수 · 종가가 5일선 위로 오면 매도 "
+                             f"(비상 손절 {c[i] - DIP_STOP_ATR * atr[i]:,.{dec}f})", c[i])
+                was_near = False
+                continue
+            else:
+                if near[i] and not was_near:
+                    ev(i, "BUY_NEAR", f"200일선 위에서 2일 RSI {rsi2[i]:.0f}까지 내려옴 → 10 아래로 마감하면 매수 신호", c[i])
+                was_near = bool(near[i])
+                continue
+        p = pos
+        if pending_sell:
+            p["exit"], p["why"], p["xi"] = o[i], pending_sell, i
+            pending_sell = None
+        elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
+            px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
+            p["exit"], p["why"], p["xi"] = px, "손절", i
+            ev(i, "STOP", f"비상 손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+        elif c[i] > ma5[i]:
+            pending_sell = "5일선 회복"
+            ev(i, "SELL", f"종가가 5일선({ma5[i]:,.{dec}f}) 위로 회복 → 다음 날 시가 매도 (이익 실현)", c[i])
+        elif i - p["ei"] + 1 >= DIP_MAX_HOLD:
+            pending_sell = "10일 경과"
+            ev(i, "SELL", f"{DIP_MAX_HOLD}일째 5일선을 못 넘음 → 다음 날 시가 매도 (기간 만료)", c[i])
+        if "exit" in p:
+            raw_ticks = (p["exit"] - p["entry"]) / tick - 2 - (1 if p["why"] == "손절" else 0)
+            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
+                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            pos = None
+    last = n - 1
+    if pos is not None:
+        px = float(df["close"].iat[-1])
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+                     stage="5일선 (위로 마감하면 이익 실현)", line=round(float(ma5[last]), dec), take_profit=True,
+                     days_left=max(0, DIP_MAX_HOLD - (last - pos["ei"] + 1)),
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / tick * mtv, 1), pending=pending_sell)
+    elif pending_buy is not None:
+        state = dict(status="매수 신호", note="다음 날 시가 매수 예정", ref=round(c[pending_buy], dec))
+    else:
+        state = dict(status="없음", rsi2=round(float(rsi2[last]), 1), above200=bool(up[last]))
+    return dict(events=events, trades=trades, state=state)
+
+
 def run_bigtrend(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     """🌊 큰 추세 참고 알림 (매매 기록 없음): 180일 상단 추세선 돌파 + 200일선 위·상승 → 시작, 180일 하단 추세선 이탈 → 끝."""
     d = df[df["complete"]].reset_index(drop=True)
@@ -976,7 +1063,7 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     rec = run_ladder(df60, spec, "reclaim") if sym in RECLAIM_SYMBOLS else None
     sh = brk = None
     d1 = None
-    if SHORT_MODE.get(sym) == "daily" or sym in BREAKOUT_SYMBOLS or sym in BIGTREND_SYMBOLS or sym in REVERSAL_SYMBOLS:
+    if SHORT_MODE.get(sym) == "daily" or sym in BREAKOUT_SYMBOLS or sym in BIGTREND_SYMBOLS or sym in REVERSAL_SYMBOLS or sym in DIP_SYMBOLS:
         dd = yahoo_history(sym, "2y", "1d")
         if len(dd) > 230:
             d1 = indicators(dd, 18 * 3600)   # 일봉 = 뉴욕 0시 표기, 17시 마감 → 18시 뒤 완성
@@ -988,6 +1075,7 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         brk = run_breakout(d1, spec)
     big = run_bigtrend(d1, spec) if sym in BIGTREND_SYMBOLS and d1 is not None else None
     rev = run_reversal(d1, spec) if sym in REVERSAL_SYMBOLS and d1 is not None else None
+    dip = run_dip(d1, spec) if sym in DIP_SYMBOLS and d1 is not None else None
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
@@ -1055,6 +1143,10 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         summary["breakout"] = dict(state=brk["state"], backtest=bt_summary(brk["trades"]), recent_events=brk["events"][-10:][::-1], rule=BREAKOUT_RULE)
         summary["_breakout_trades"] = brk["trades"]
         extra_events = extra_events + brk["events"]          # 일봉이라 1시간봉 차트에는 표시 안 함 (표 · 알림)
+    if dip:
+        summary["dip"] = dict(state=dip["state"], backtest=bt_summary(dip["trades"]), recent_events=dip["events"][-10:][::-1], rule=DIP_RULE)
+        summary["_dip_trades"] = dip["trades"]
+        extra_events = extra_events + dip["events"]
     if rev:
         summary["reversal"] = dict(state=rev["state"], backtest=bt_summary(rev["trades"]), recent_events=rev["events"][-10:][::-1], rule=REVERSAL_RULE)
         summary["_reversal_trades"] = rev["trades"]

@@ -116,6 +116,7 @@ STRAT_INFO = {
     "S": dict(name="🔻 숏 전략", key="short", words=("숏",), qty=1),
     "B": dict(name="📈 일봉 돌파 전략", key="breakout", words=("돌파",), qty=2),
     "V": dict(name="🔁 초기 반전 전략", key="reversal", words=("반전",), qty=1),
+    "P": dict(name="🎯 눌림 반등 전략", key="dip", words=("반등", "눌림"), qty=1),
 }
 
 
@@ -137,6 +138,13 @@ def position_analysis(s: dict, pos: dict) -> str | None:
     status = st.get("status") or ""
     if status in ("매수 신호", "숏 신호"):
         return f"🧭 내 기준({info['name']}): 전략도 다음 봉 시가에 {'숏' if short else '매수'} 예정 — 같은 흐름"
+    if "보유" in status and st.get("take_profit"):
+        line = st.get("line")
+        parts = [f"이익 실현 기준: 종가 > 5일선 {line:,} ({(line - price) / price * 100:+.1f}% 남음)" if line is not None else "이익 실현 기준: 5일선 회복",
+                 f"남은 기간 {st.get('days_left')}일", f"전략 손절 {st['stop']:,}"]
+        if st.get("pending"):
+            parts.append("⚠️ 다음 봉 매도 예정")
+        return f"🧭 내 기준({info['name']}): " + " · ".join(parts)
     if "보유" in status:
         parts = []
         line = st.get("line")
