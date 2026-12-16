@@ -22,12 +22,13 @@ BOOK_REVERSAL = "paper_reversal"
 BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT, BOOK_BREAKOUT, BOOK_REVERSAL)
 BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략", BOOK_SHORT: "🔻 숏 전략(시험)",
               BOOK_BREAKOUT: "📈 일봉 돌파 전략", BOOK_REVERSAL: "🔁 초기 반전 전략"}
-BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT", "B_BUY", "V_BUY")          # 진입 (숏은 매도 진입)
+BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT", "B_BUY", "V_BUY")
+ADD_KINDS = ("B_ADD", "V_ADD")   # 피라미딩 추가 매수 (보유 중일 때만)          # 진입 (숏은 매도 진입)
 SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP", "B_SELL", "B_STOP", "B_HALF", "B_HALF_TL", "B_SELL_REST", "V_SELL", "V_STOP")   # 청산
 CLOSE_UNITS = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"],
                "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"],
-               "S_COVER": ["A", "B"], "S_STOP": ["A", "B"], "B_SELL": ["A", "B"], "B_STOP": ["A", "B"],
-               "B_HALF": ["A"], "B_HALF_TL": ["B"], "B_SELL_REST": ["B"], "V_SELL": ["A", "B"], "V_STOP": ["A", "B"]}
+               "S_COVER": ["A", "B"], "S_STOP": ["A", "B"], "B_SELL": ["A", "B", "C"], "B_STOP": ["A", "B", "C"],
+               "B_HALF": ["A", "C"], "B_HALF_TL": ["B"], "B_SELL_REST": ["B", "C"], "V_SELL": ["A", "C", "D"], "V_STOP": ["A", "C", "D"]}
 LABEL = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절",
          "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절", "S_COVER": "되사기(숏 청산)", "S_STOP": "숏 손절",
          "B_SELL": "전부 매도", "B_STOP": "손절", "B_HALF": "절반 매도(50일선)", "B_HALF_TL": "절반 매도(추세선)", "B_SELL_REST": "나머지 매도(추세선)", "V_SELL": "매도", "V_STOP": "비상 손절"}
@@ -52,7 +53,7 @@ def book(state: dict, key: str = BOOK_SLOPE) -> dict:
 def queue_actions(state: dict, items: list[tuple[dict, dict]], send_ts: int | None) -> None:
     """보낸(또는 밤이라 보류된) 매수·매도 신호를 해당 전략의 가상 체결 대기열에 넣음. send_ts=None이면 보낼 때 채움."""
     for s, e in items:
-        if e["kind"] in BUY_KINDS or e["kind"] in SELL_KINDS:
+        if e["kind"] in BUY_KINDS or e["kind"] in SELL_KINDS or e["kind"] in ADD_KINDS:
             book(state, book_of(e["kind"]))["queue"].append(
                 dict(code=s["code"], kind=e["kind"], signal_ts=e["ts"], bar_kst=e["bar_kst"],
                      atr=(e["price"] - e["pullback"]) / 0.25 if e.get("pullback") else e.get("atr"), send_ts=send_ts))
@@ -104,6 +105,14 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
             risk = 1.5 * a["atr"] if a.get("atr") else None
             b["open"][a["code"]] = dict(entry=px, entry_kst=fill_kst, units=units, risk=risk, signal_kst=a["bar_kst"])
             continue
+        if a["kind"] in ADD_KINDS:
+            if pos:
+                u = next(x for x in ("C", "D", "E") if x not in pos["units"] and x not in pos.get("uent", {}))
+                pos["units"].append(u)
+                pos.setdefault("uent", {})[u] = px
+                msgs.append(f"📒 <b>가상 추가 매수 · {BOOK_LABEL[key]}</b> {spec['icon']} {spec['name']} {spec['micro']} 1계약 @ {px:,.{spec['decimals']}f} ({fill_kst}) "
+                            f"· 지금 {len(pos['units'])}계약")
+            continue
         if not pos:
             continue
         closing = [u for u in pos["units"] if u in CLOSE_UNITS[a["kind"]]]
@@ -112,8 +121,8 @@ def resolve(state: dict, store: Path, specs: dict[str, dict], now_ts: int, key: 
         tick, mtv = spec["tick"], spec["micro_tick_value"]
         slip = 2 + (1 if a["kind"] in STOP_KINDS else 0)
         sg = side(key)
-        per = (sg * (px - pos["entry"]) / tick - slip) * mtv - spec["comm_micro"]
-        usd = per * len(closing)
+        uent = pos.get("uent", {})
+        usd = sum((sg * (px - uent.get(u, pos["entry"])) / tick - slip) * mtv - spec["comm_micro"] for u in closing)
         r = (sg * (px - pos["entry"]) / pos["risk"]) if pos.get("risk") else None
         pos["units"] = [u for u in pos["units"] if u not in closing]
         label = LABEL[a["kind"]]
@@ -143,7 +152,7 @@ def open_line(state: dict, s: dict, key: str = BOOK_SLOPE) -> str | None:
     if not pos:
         return None
     n = len(pos["units"])
-    usd = side(key) * (s["price"] - pos["entry"]) / s["tick"] * s["micro_tick_value"] * n
+    usd = sum(side(key) * (s["price"] - pos.get("uent", {}).get(u, pos["entry"])) / s["tick"] * s["micro_tick_value"] for u in pos["units"])
     return (f"📒 가상 {'숏 ' if key == BOOK_SHORT else ''}보유: {s['micro']} {n}계약 @ {pos['entry']:,} ({pos['entry_kst']}) → 현재 {s['price']:,} "
             f"({pl_usd(usd)}, 비용 전) · 확정은 이 알림 10분 뒤 가격으로")
 

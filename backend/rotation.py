@@ -52,16 +52,17 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
                 continue
             cfg = Cfg.parse(c["rules"][mkt])
             rank = (c.get("rank") or {}).get(mkt, "MOM")
-            sim = simulate(p, cfg, spec["slots"], COST[mkt], return_state=True, liquidate_end=False, rank=rank)
+            pyr = (c.get("pyr") or {}).get(mkt)
+            sim = simulate(p, cfg, spec["slots"], COST[mkt], return_state=True, liquidate_end=False, rank=rank, pyr=tuple(pyr) if pyr else None)
             st = sim["state"]
             nm = lambda idx: [ASSET_MAP.get(syms[j], {"name": syms[j]})["name"] for j in idx]
             rows.append({
-                "id": cid, "label": c["label"], "rule": c["rules"][mkt] + ("" if rank == "MOM" else f" · 순위 {rank}"), "alert": bool(c.get("alert")),
+                "id": cid, "label": c["label"], "rule": c["rules"][mkt] + ("" if rank == "MOM" else f" · 순위 {rank}") + (f" · +{pyr[0] * 100:.0f}% 오르면 {pyr[1]:g}칸 추가" if pyr else ""), "alert": bool(c.get("alert")),
                 "holdings_names": nm([h[0] for h in st["held"]]),
                 "since_start": _perf(sim["r"], ppy), "ytd": _perf(sim["r"][ytd], ppy),
                 "since_freeze": _perf_mask(sim["r"], fwd, ppy), "forward_days": int(fwd.sum()),
                 "holdings": len(st["held"]), "cash_pct": round(st["cash_weight"] * 100, 1),
-                "buy_next_open": nm(st["buy_next_open"]), "sell_next_open": nm(st["sell_next_open"]),
+                "buy_next_open": nm(st["buy_next_open"]) + [f"{x}(추가)" for x in nm(st.get("add_next_open", []))], "sell_next_open": nm(st["sell_next_open"]),
             })
             rets[cid] = sim["r"]
         # 규칙 섞기 후보: 구성 규칙 일간 수익의 평균 (자금을 똑같이 나눔)

@@ -303,7 +303,7 @@ def build_brief(scan: dict[str, Any], session: str = "AFTERNOON", holdings: list
         started = any(r.get("since_freeze") for m in markets if m in cmp_ for r in cmp_[m]["rows"])
         key = "since_freeze" if started else "ytd"
         L.append(f"<b>🧪 규칙 비교</b> <i>({'고정 후' if started else '올해'} 수익률 · 고정 후 성과가 진짜 검증)</i>")
-        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "E 사다리 매도": "사다리", "A 기울기": "기울기", "C 정배열": "정배열", "F 규칙 섞기": "섞기", "G 20선 이격순": "이격순", "H 신고가 근접순": "신고가순"}
+        short = {"현재 규칙": "현재", "이전 규칙(11-27)": "이전", "E 사다리 매도": "사다리", "A 기울기": "기울기", "C 정배열": "정배열", "F 규칙 섞기": "섞기", "G 20선 이격순": "이격순", "H 신고가 근접순": "신고가순", "I 피라미딩": "피라미딩"}
         for m in markets:
             if m not in cmp_:
                 continue

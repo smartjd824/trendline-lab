@@ -664,7 +664,8 @@ def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
 
     def close_units(p, units, px, why, i):
         for u in units:
-            raw_ticks = (px - p["entry"]) / tick - 2 - (1 if why == "손절" else 0)
+            ent = p.get("uent", {}).get(u, p["entry"])
+            raw_ticks = (px - ent) / tick - 2 - (1 if why == "손절" else 0)
             trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[i]), entry=p["entry"], unit=u,
                                r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=why))
         p["units"] = [u for u in p["units"] if u not in units]
@@ -677,7 +678,8 @@ def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         if pos is None:
             if pending_buy is not None:
                 a = atr[pending_buy]
-                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - BREAKOUT_STOP_ATR * a, risk=max(BREAKOUT_STOP_ATR * a, tick * 5), units=["A", "B"])
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - BREAKOUT_STOP_ATR * a, risk=max(BREAKOUT_STOP_ATR * a, tick * 5), units=["A", "B"],
+                           uent={}, added=False, pend_add=False)
                 pending_buy = None
                 near_flags = {"A": False, "B": False}
             else:
@@ -694,6 +696,10 @@ def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         if pend:
             close_units(p, pend, o[i], "매도", i)
             pend = []
+        if p.get("pend_add") and "A" in p["units"]:
+            p["units"].append("C")          # 피라미딩: +1R 넘으면 1계약 추가 (50일선 몫과 함께 매도)
+            p["uent"]["C"] = o[i]
+        p["pend_add"] = False
         if p["units"] and ((i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]):
             px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
             ev(i, "STOP", f"손절선({p['stop']:,.{dec}f}) 도달 → 남은 {len(p['units'])}계약 정리", px)
@@ -701,17 +707,21 @@ def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         elif p["units"]:
             sell_a = "A" in p["units"] and c[i] < ma50[i]
             sell_b = "B" in p["units"] and i > p["ei"] and np.isfinite(tl_dn[i]) and c[i] < tl_dn[i]
+            cpart = ["C"] if "C" in p["units"] else []
             if sell_a and sell_b:
-                pend = ["A", "B"]
+                pend = ["A", "B"] + cpart
                 ev(i, "SELL", f"종가가 50일선({ma50[i]:,.{dec}f})과 180일 추세선({tl_dn[i]:,.{dec}f}) 모두 아래 → 다음 날 시가 전부 매도", c[i])
             elif sell_a:
-                pend = ["A"]
+                pend = ["A"] + cpart
                 ev(i, "HALF", f"종가가 50일선({ma50[i]:,.{dec}f}) 아래 → 다음 날 시가 절반 매도 (나머지는 180일 추세선까지 보유)", c[i])
             elif sell_b:
                 pend = ["B"]
                 ev(i, "SELL_REST" if "A" not in p["units"] else "HALF_TL",
                    f"종가가 180일 하단 추세선({tl_dn[i]:,.{dec}f}) 아래 → 다음 날 시가 " + ("나머지 매도" if "A" not in p["units"] else "추세선 몫 절반 매도"), c[i])
             else:
+                if not p["added"] and "A" in p["units"] and c[i] >= p["entry"] + p["risk"] and i + 1 < n:
+                    p["added"], p["pend_add"] = True, True
+                    ev(i, "ADD", f"매수가 {p['entry']:,.{dec}f}보다 1R({p['risk']:,.{dec}f}) 넘게 오름 → 다음 날 시가 1계약 추가 매수 (피라미딩 · 50일선 몫과 함께 매도 · 손절 그대로)", c[i])
                 for u, line, nm in (("A", ma50[i], "50일선"), ("B", tl_dn[i], "180일 추세선")):
                     if u not in p["units"] or not np.isfinite(line):
                         continue
@@ -731,9 +741,11 @@ def run_breakout(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         if "B" in pos["units"] and np.isfinite(tl_dn[last]):
             parts.append(f"나머지 180일 추세선 {tl_dn[last]:,.{dec}f}")
         state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec), units=k,
+                     next_add=None if pos["added"] else round(pos["entry"] + pos["risk"], dec),
                      stage=" · ".join(parts), line=round(float(max(ma50[last] if "A" in pos["units"] else -np.inf,
                                                                   tl_dn[last] if "B" in pos["units"] and np.isfinite(tl_dn[last]) else -np.inf)), dec),
-                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / tick * mtv * k, 1), pending=pend)
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2),
+                     micro_now=round(sum(px - pos["uent"].get(u, pos["entry"]) for u in pos["units"]) / tick * mtv, 1), pending=pend)
     elif pending_buy is not None:
         state = dict(status="매수 신호", note="다음 날 시가 매수 예정", ref=round(c[pending_buy], dec))
     else:
@@ -789,7 +801,8 @@ def run_reversal(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         if pos is None:
             if pending_buy is not None:
                 a = atr[pending_buy]
-                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - REVERSAL_STOP_ATR * a, risk=max(1.5 * a, tick * 5))
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - REVERSAL_STOP_ATR * a, risk=max(1.5 * a, tick * 5),
+                           uents=[o[i]], adds=[1.0, 2.0], pend_add=False)
                 pending_buy = None
                 was_near_sell = False
             elif buy[i]:
@@ -804,32 +817,42 @@ def run_reversal(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
                 was_near = bool(near[i])
                 continue
         p = pos
+        if p.get("pend_add"):
+            p["uents"].append(o[i])          # 피라미딩 추가 체결 · 첫 추가 뒤 손절을 본전(첫 매수가)으로
+            p["stop"] = max(p["stop"], p["entry"])
+            p["pend_add"] = False
         if pending_sell:
             p["exit"], p["why"], p["xi"] = o[i], "매도", i
             pending_sell = False
         elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
             px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
             p["exit"], p["why"], p["xi"] = px, "손절", i
-            ev(i, "STOP", f"비상 손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+            ev(i, "STOP", f"{'본전 ' if p['stop'] >= p['entry'] else '비상 '}손절선({p['stop']:,.{dec}f}) 도달 → {len(p['uents'])}계약 정리", px)
         elif np.isfinite(dn[i]) and c[i] < dn[i]:
             pending_sell = True
             ev(i, "SELL", f"종가가 180일 하방 추세선({dn[i]:,.{dec}f}) 아래 → 다음 날 시가 매도", c[i])
         elif np.isfinite(dn[i]):
+            if p["adds"] and c[i] >= p["entry"] + p["adds"][0] * p["risk"] and i + 1 < n:
+                k_ = p["adds"].pop(0)
+                p["pend_add"] = True
+                ev(i, "ADD", f"매수가 {p['entry']:,.{dec}f}보다 {k_:g}R 넘게 오름 → 다음 날 시가 1계약 추가 매수 (피라미딩 · 손절을 본전 {p['entry']:,.{dec}f}으로 올림)", c[i])
             ns = (c[i] - dn[i]) / atr[i] <= 0.3 and c[i] < cp[i]
             if ns and not was_near_sell:
-                ev(i, "SELL_NEAR", f"가격이 180일 하방 추세선({dn[i]:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도", c[i])
+                ev(i, "SELL_NEAR", f"가격이 180일 하방 추세선({dn[i]:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도 ({len(p['uents'])}계약)", c[i])
             was_near_sell = bool(ns)
         if "exit" in p:
-            raw_ticks = (p["exit"] - p["entry"]) / tick - 2 - (1 if p["why"] == "손절" else 0)
-            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
-                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            for ue in p["uents"]:
+                raw_ticks = (p["exit"] - ue) / tick - 2 - (1 if p["why"] == "손절" else 0)
+                trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=ue,
+                                   r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
             pos = None
     last = n - 1
     if pos is not None:
         px = float(df["close"].iat[-1])
-        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec), units=len(pos["uents"]),
                      stage="180일 하방 추세선", line=round(float(dn[last]), dec) if np.isfinite(dn[last]) else None,
-                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / tick * mtv, 1), pending=pending_sell)
+                     next_add=round(pos["entry"] + pos["adds"][0] * pos["risk"], dec) if pos["adds"] else None,
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round(sum(px - ue for ue in pos["uents"]) / tick * mtv, 1), pending=pending_sell)
     elif pending_buy is not None:
         state = dict(status="매수 신호", note="다음 날 시가 매수 예정", ref=round(c[pending_buy], dec))
     else:

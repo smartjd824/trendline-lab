@@ -442,8 +442,10 @@ def rank_key(fp: F, rank: str) -> np.ndarray:
 
 
 def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False, liquidate_end: bool = True, liq_top: int | None = None,
-             rank: str = "MOM") -> dict:
-    """K equal slots, signals at close → next-open fills, entries ranked by 120d momentum. Returns daily returns."""
+             rank: str = "MOM", size: str = "EQ", pyr: tuple | None = None) -> dict:
+    """K equal slots, signals at close → next-open fills, entries ranked by 120d momentum. Returns daily returns.
+    size: EQ = 칸마다 같은 금액(기본) · IV = 변동성 비중 (전날 기준 60일 변동성이 시장 중앙값보다 작으면 많이, 크면 적게 — 0.5~2배)
+    pyr: (상승률, 추가 비중) — 산 종목이 그만큼 오르면 한 칸의 '추가 비중'만큼 한 번 더 삼 (예: (0.10, 0.5))"""
     fp: F = p["F"]
     ENT, EX = build_signals(fp, cfg, p["regimes"][cfg.regime_def])
     O, C, MOM = fp.o, fp.c, (fp.mom if rank == "MOM" else rank_key(fp, rank))
@@ -465,6 +467,12 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
         STAGE = a1.astype(int) + a2.astype(int)
         stage_max = np.zeros(N, int)
         lad_stop = np.full(N, -np.inf)
+    if size == "IV":
+        vol = pd.DataFrame(C).pct_change().rolling(60, min_periods=20).std()
+        med = vol.median(axis=1)
+        MULT = np.clip(((1.0 / vol).mul(med, axis=0)).to_numpy(), 0.5, 2.0)   # 중앙값 ÷ 내 변동성
+        MULT = np.where(np.isfinite(MULT), MULT, 1.0)
+    added = np.zeros(N, bool)
     cash, sh = 1.0, np.zeros(N)
     held = np.zeros(N, bool)
     buy_q = np.zeros(N, bool)
@@ -484,13 +492,14 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
                 log.extend((t, int(j), "SELL", float(O[t, j])) for j in np.flatnonzero(sq))
             sh[sq] = 0
             held[sq] = False
+            added[sq] = False
         bq = np.flatnonzero(buy_q & ~held & live)
         if len(bq):
             alloc = (cash + float(np.nansum(sh[held] * Of[t, held]))) / k
             for j in bq:
                 if held.sum() >= k or cash <= 1e-12:
                     break
-                a = min(alloc, cash)
+                a = min(alloc * (MULT[t - 1, j] if size == "IV" and t > 0 else 1.0), cash)
                 sh[j] = a * (1 - cost) / O[t, j]
                 cash -= a
                 held[j] = True
@@ -502,6 +511,20 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
                 ent_idx[j], ent_px[j] = t, O[t, j]
                 if return_state:
                     log.append((t, int(j), "BUY", float(O[t, j])))
+        if pyr and t > 0 and cash > 1e-9:
+            gain = Cf[t - 1] / np.where(ent_px > 0, ent_px, np.nan) - 1
+            pj = np.flatnonzero(held & ~added & live & np.nan_to_num(gain >= pyr[0]))
+            if len(pj):
+                base_alloc = (cash + float(np.nansum(sh[held] * Of[t, held]))) / k
+                for j in pj[np.argsort(-gain[pj])]:
+                    a = min(base_alloc * pyr[1], cash)
+                    if a <= 1e-9:
+                        break
+                    sh[j] += a * (1 - cost) / O[t, j]
+                    cash -= a
+                    added[j] = True
+                    if return_state:
+                        log.append((t, int(j), "ADD", float(O[t, j])))
         buy_q[:] = False
         val_pos = float(np.nansum(sh[held] * Cf[t, held]))
         eq[t] = cash + val_pos
@@ -540,6 +563,8 @@ def simulate(p: dict, cfg: Cfg, k: int, cost: float, return_state: bool = False,
             "held": [(int(j), int(ent_idx[j]), float(ent_px[j]), float(sh[j] * Cf[-1, j] / val)) for j in np.flatnonzero(held)],
             "sell_next_open": [int(j) for j in np.flatnonzero(sell_q)],
             "buy_next_open": [int(j) for j in np.flatnonzero(buy_q)],
+            "add_next_open": ([int(j) for j in np.flatnonzero(held & ~added & np.nan_to_num(Cf[-1] / np.where(ent_px > 0, ent_px, np.nan) - 1 >= pyr[0]))]
+                              if pyr else []),
             "log": log,
         }
     return out

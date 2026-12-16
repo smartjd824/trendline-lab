@@ -2981,7 +2981,7 @@ async function renderFutDetail() {
     R_BUY_NEAR: "🔄🟩 120선 회복 매수 임박", R_BUY: "🔄🟢 120선 회복 매수", R_SELL_NEAR: "🔄🟧 120선 회복 매도 임박", R_SELL: "🔄🔴 120선 회복 매도", R_STOP: "🔄⛔ 120선 회복 비상 손절",
     S_SHORT_NEAR: "🔻🟧 숏 임박", S_SHORT: "🔻🔴 숏 진입", S_COVER_NEAR: "🔻🟩 되사기 임박", S_COVER: "🔻🟢 되사기", S_STOP: "🔻⛔ 숏 손절",
     B_BUY_NEAR: "📈🟩 돌파 매수 임박", B_BUY: "📈🟢 돌파 매수", B_SELL_NEAR: "📈🟧 돌파 매도 임박", B_SELL: "📈🔴 돌파 전부 매도", B_STOP: "📈⛔ 돌파 손절",
-    B_HALF: "📈🟡 돌파 절반 매도(50일선)", B_HALF_TL: "📈🟡 돌파 절반 매도(추세선)", B_SELL_REST: "📈🔴 돌파 나머지 매도(추세선)", B_REST_NEAR: "📈🟥 추세선 매도 임박",
+    B_HALF: "📈🟡 돌파 절반 매도(50일선)", B_HALF_TL: "📈🟡 돌파 절반 매도(추세선)", B_SELL_REST: "📈🔴 돌파 나머지 매도(추세선)", B_ADD: "📈➕ 돌파 추가 매수", V_ADD: "🔁➕ 반전 추가 매수", B_REST_NEAR: "📈🟥 추세선 매도 임박",
     V_BUY_NEAR: "🔁🟩 반전 매수 임박", V_BUY: "🔁🟢 반전 매수", V_SELL_NEAR: "🔁🟧 반전 매도 임박", V_SELL: "🔁🔴 반전 매도", V_STOP: "🔁⛔ 반전 손절",
     T_NEAR: "🌊 큰 추세 시작 임박", T_START: "🌊🚀 큰 추세 시작", T_END: "🌊🏁 큰 추세 끝" };
   const evAll = [...(it.recent_events || []), ...((it.ladder && it.ladder.recent_events) || []), ...((it.reclaim && it.reclaim.recent_events) || []), ...((it.short && it.short.recent_events) || []), ...((it.breakout && it.breakout.recent_events) || []), ...((it.bigtrend && it.bigtrend.recent_events) || []), ...((it.reversal && it.reversal.recent_events) || [])].sort((a, b) => b.ts - a.ts).slice(0, 16);

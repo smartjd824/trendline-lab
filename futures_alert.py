@@ -55,7 +55,7 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "B_BUY_NEAR": "📈🟩 일봉 돌파 매수 임박", "B_BUY": "📈🟢 일봉 돌파 매수 신호", "B_SELL_NEAR": "📈🟧 일봉 돌파 매도 임박",
              "B_SELL": "📈🔴 일봉 돌파 전부 매도 신호", "B_STOP": "📈⛔ 일봉 돌파 손절",
              "B_HALF": "📈🟡 일봉 돌파 절반 매도 (50일선)", "B_HALF_TL": "📈🟡 일봉 돌파 절반 매도 (추세선)",
-             "B_SELL_REST": "📈🔴 일봉 돌파 나머지 매도 (추세선)", "B_REST_NEAR": "📈🟥 일봉 돌파 추세선 매도 임박",
+             "B_SELL_REST": "📈🔴 일봉 돌파 나머지 매도 (추세선)", "B_ADD": "📈➕ 일봉 돌파 추가 매수 (피라미딩)", "V_ADD": "🔁➕ 초기 반전 추가 매수 (피라미딩)", "B_REST_NEAR": "📈🟥 일봉 돌파 추세선 매도 임박",
              "V_BUY_NEAR": "🔁🟩 초기 반전 매수 임박", "V_BUY": "🔁🟢 초기 반전 매수 신호", "V_SELL_NEAR": "🔁🟧 초기 반전 매도 임박",
              "V_SELL": "🔁🔴 초기 반전 매도 신호", "V_STOP": "🔁⛔ 초기 반전 비상 손절",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
@@ -151,7 +151,7 @@ def handle_buy_button(token: str, state: dict, cq: dict) -> list[str]:
     """'✅ 샀어요' 버튼: buy|종목|전략|가격 → 그 전략 기준 내 포지션 등록."""
     data = (cq.get("data") or "").split("|")
     tg("answerCallbackQuery", token, callback_query_id=cq.get("id"), text="등록 요청을 받았어요. 다음 실행(최대 30분) 때 확인 메시지를 보내요.")
-    if len(data) != 4 or data[0] != "buy" or data[2] not in STRAT_INFO:
+    if len(data) != 4 or data[0] not in ("buy", "add") or data[2] not in STRAT_INFO:
         return []
     code, sid = data[1].upper(), data[2]
     try:
@@ -159,7 +159,16 @@ def handle_buy_button(token: str, state: dict, cq: dict) -> list[str]:
     except ValueError:
         return []
     positions = decrypt(state.get("positions_enc", ""), token) if state.get("positions_enc") else {}
-    pos = dict(entry=price, qty=STRAT_INFO[sid]["qty"], size="micro", stop=None, since=datetime.now(KST).strftime("%m-%d %H:%M"),
+    old = positions.get(code)
+    if data[0] == "add" and old:
+        q = old["qty"] + 1
+        old["entry"] = round((old["entry"] * old["qty"] + price) / q, 4)
+        old["qty"] = q
+        old["strategy"] = old.get("strategy") or sid
+        positions[code] = old
+        state["positions_enc"] = encrypt(positions, token)
+        return [f"➕ <b>{code} 추가 매수 반영</b> · 이제 {q}계약 · 평균 매수가 {old['entry']:,} (알림 기준가로 계산)\n실제 가격이 다르면 /보유 로 고쳐 주세요."]
+    pos = dict(entry=price, qty=STRAT_INFO[sid]["qty"] if data[0] == "buy" else 1, size="micro", stop=None, since=datetime.now(KST).strftime("%m-%d %H:%M"),
                strategy=sid, side="short" if sid == "S" else "long")
     positions[code] = pos
     state["positions_enc"] = encrypt(positions, token)
@@ -220,9 +229,9 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     if e["kind"].startswith("S_"):
         txt += "\n   🧪 시험용 숏 전략 (" + ("크루드 일봉 · 하락장 보험용, 1년 1~2번" if e.get("daily") else "금 1시간봉 · 최근 2년만 검증") + ") — 가상 매매로 지켜보는 중"
     if e["kind"].startswith("B_"):
-        txt += "\n   📈 일봉 돌파 전략 (2계약: 절반은 50일선, 나머지는 180일 추세선에서 매도 · 25년 검증 · 1년 4~5번) — 가상 매매 기록 중"
+        txt += "\n   📈 일봉 돌파 전략 (2계약: 절반은 50일선, 나머지는 180일 추세선에서 매도 · +1R이면 1계약 추가 · 25년 검증 · 1년 4~5번) — 가상 매매 기록 중"
     if e["kind"].startswith("V_"):
-        txt += "\n   🔁 초기 반전 전략 (장기 하락 추세 끝자락에서 사서 180일 하방 추세선까지 보유 · 25년 검증 금 1회 +3.0R·나스닥 +1.4R · 1년 약 2번) — 가상 매매 기록 중"
+        txt += "\n   🔁 초기 반전 전략 (장기 하락 추세 끝자락에서 사서 180일 하방 추세선까지 보유 · +1R·+2R이면 1계약씩 추가, 첫 추가 뒤 본전 손절 · 25년 검증 · 1년 약 2번) — 가상 매매 기록 중"
     if e["kind"].startswith("T_"):
         txt += "\n   🌊 참고 알림 (매매 기록 없음) — 큰 추세가 오는 해에 크게 벌었던 신호 (예: 2024년 금), 다른 해는 본전 근처"
     if e["kind"] in ("BUY", "BUY_NEAR"):
@@ -327,6 +336,10 @@ def main() -> int:
                 if sid == "S":
                     label = label.replace("샀어요", "숏 들어갔어요")
                 buttons.append([{"text": label[:64], "callback_data": f"buy|{s['code']}|{sid}|{e['price']}"[:64]}])
+            if e["kind"] in paper.ADD_KINDS:
+                sid = strat_of_kind(e["kind"])
+                label = f"➕ 추가했어요 · {s['icon']}{s['name']} {STRAT_INFO[sid]['name']} @{e['price']:,}"
+                buttons.append([{"text": label[:64], "callback_data": f"add|{s['code']}|{sid}|{e['price']}"[:64]}])
             ln = fmt_event(s, e, positions, econ_soon)
             if e["kind"] in paper.SELL_KINDS:
                 pl = paper.open_line(state, s, paper.book_of(e["kind"]))
