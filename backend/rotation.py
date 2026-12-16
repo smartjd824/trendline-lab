@@ -48,7 +48,7 @@ def compare_candidates(lab: Lab, end: str = "2099-12-31") -> dict[str, Any]:
         rows = []
         rets: dict[str, np.ndarray] = {}
         for cid, c in ROTATION_CANDIDATES.items():
-            if c.get("mix"):
+            if c.get("mix") or (c.get("only") and mkt not in c["only"]):
                 continue
             cfg = Cfg.parse(c["rules"][mkt])
             rank = (c.get("rank") or {}).get(mkt, "MOM")
@@ -185,7 +185,7 @@ def format_rotation_report(rot: dict[str, Any], markets: list[str] | None = None
                 if r["sell_next_open"]:
                     orders.append("매도 " + ", ".join(r["sell_next_open"][:4]) + ("…" if len(r["sell_next_open"]) > 4 else ""))
                 lines.append(
-                    f"    · {r['label']}: 고정후 {sf} · 올해 {pct(r['ytd']['ret'])} · 누적 {pct(r['since_start']['ret'], 0)} · 최대낙폭 {pct(r['since_start']['mdd'], 0)} · 보유 {r['holdings']}"
+                    f"    {'🔔' if r.get('alert') and orders else '·'} {r['label']}: 고정후 {sf} · 올해 {pct(r['ytd']['ret'])} · 누적 {pct(r['since_start']['ret'], 0)} · 최대낙폭 {pct(r['since_start']['mdd'], 0)} · 보유 {r['holdings']}"
                     + (f" · {' / '.join(orders)}" if orders else "")
                 )
     return lines

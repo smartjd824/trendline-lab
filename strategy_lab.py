@@ -83,9 +83,29 @@ class F:
     ma200_chg: np.ndarray  # 200일선 10일 변화율(%)
     ma5: np.ndarray
     ma40: np.ndarray
+    yl2: np.ndarray  # 일봉 노란 하락선(고점 2번+ 닿음, 좌우 5일 · 최근 250일) 위로 종가 돌파한 날 = 1 (YL 규칙을 쓰는 시장만 계산)
 
 
-def make_features(ind: pd.DataFrame, crypto: bool = False) -> tuple[np.ndarray, F]:
+def yellow_break(h: np.ndarray, l: np.ndarray, c: np.ndarray, touches: int = 2, k: int = 5, L: int = 250) -> np.ndarray:
+    """일봉 노란 하락선 돌파 (선물 엔진과 같은 선 · 그날까지 정보만)."""
+    from futures_engine.engine import major_down_line
+    pc = shift(c)
+    tr = np.fmax(np.fmax(h - l, np.abs(h - pc)), np.abs(l - pc))
+    atr = pd.Series(tr).ewm(alpha=1 / 14, adjust=False, min_periods=14).mean().to_numpy()
+    ok = np.isfinite(h) & np.isfinite(l) & np.isfinite(c)
+    out = np.zeros(len(c))
+    if ok.sum() < 300:
+        return out
+    idx = np.flatnonzero(ok)
+    hh, cc, aa = h[idx], c[idx], atr[idx]
+    dv, dt, _, _ = major_down_line(hh, cc, aa, k, L)
+    with np.errstate(invalid="ignore"):
+        brk = (cc > dv) & (shift(cc) <= shift(dv)) & (dt >= touches)
+    out[idx] = np.nan_to_num(brk.astype(float))
+    return out
+
+
+def make_features(ind: pd.DataFrame, crypto: bool = False, yl: bool = False) -> tuple[np.ndarray, F]:
     c = ind["close"].to_numpy(float)
     cs = pd.Series(c)
     f = F(
@@ -107,6 +127,7 @@ def make_features(ind: pd.DataFrame, crypto: bool = False) -> tuple[np.ndarray, 
         ma200_chg=ind["ma200_chg10_pct"].to_numpy(float),
         ma5=cs.rolling(5, min_periods=5).mean().to_numpy(),
         ma40=cs.rolling(40, min_periods=40).mean().to_numpy(),
+        yl2=yellow_break(ind["high"].to_numpy(float), ind["low"].to_numpy(float), c) if yl else np.zeros(len(c)),
         tv=(pd.Series(ind["volume"].to_numpy(float)) * (1.0 if crypto else cs)).rolling(60, min_periods=20).median().to_numpy(),
     )
     return ind["date"].to_numpy(str), f
@@ -180,7 +201,19 @@ def band_mask(f: F, mod: str) -> np.ndarray:
         return np.nan_to_num((v >= -4.5) & (v <= -1.2)).astype(bool)
 
 
+EXT: dict[str, np.ndarray] = {}   # 연구용: 밖에서 계산한 매수·매도 신호 (T×N, 패널과 같은 정렬) — 규칙 이름 'EXT:이름'
+
+
 def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    if cfg.entry.startswith("EXT:") or cfg.exit.startswith("EXT:"):
+        ent = EXT[cfg.entry[4:]] if cfg.entry.startswith("EXT:") else build_signals(f, Cfg(cfg.entry, "SLOW"), None)[0]
+        ex = EXT[cfg.exit[4:]] if cfg.exit.startswith("EXT:") else build_signals(f, Cfg("TREND", cfg.exit), None)[1]
+        if cfg.regime != "--" and regime is not None:
+            reg = regime if regime.ndim == ent.ndim else regime[:, None]
+            ent = ent & reg
+            if cfg.regime == "RGX":
+                ex = ex | ~reg
+        return np.nan_to_num(ent).astype(bool), np.nan_to_num(ex).astype(bool)
     # 추세선 돌파 이후 조건: "GCI~TLA20" = GCI 매수 후보 중 최근 20일 안에 상단 추세선을 돌파한 종목만
     if "~" in cfg.entry:
         base, mod = cfg.entry.split("~", 1)
@@ -294,6 +327,9 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
                         ra = 0
                         rb = rb + 1 if Bl[t, j] else 0
             ent = E if ent.ndim == 2 else E[:, 0]
+        elif e == "YL2U":  # 노란 하락선(2번+ 닿음) 종가 돌파 & 종목 큰 흐름 상승(50일선 > 200일선) — 2026-12 코스닥 시험
+            with np.errstate(invalid="ignore"):
+                ent = (f.yl2 > 0) & (f.ma50 > f.ma200)
         elif e == "TLR":  # 추세선 프로젝트 최고 조합: 20선 돌파 & 장기(180일) 상방 추세선이 아직 내려오는 중 & 40선 위 (초기 반전)
             ent = cross_up(c, f.ma20) & (f.lu_s < 0) & (c > f.ma40)
         elif e == "PB_TREND_REV":  # pullback_lab V6/V7 re-entry: breakout | pullback bounce | trend state | bottom reversal
@@ -375,10 +411,20 @@ def regime_series(fi: F, kind: str) -> np.ndarray:
 
 
 # ----------------------------------------------------------------------------- data
+def yl_markets() -> set[str]:
+    """노란 선(YL) 규칙을 쓰는 시장 — 그 시장 종목만 노란 선을 계산 (시간 절약)."""
+    from config import ROTATION_CANDIDATES, ROTATION_RULES
+    out = {m for m, v in ROTATION_RULES.items() if "YL" in v["rule"]}
+    for c in ROTATION_CANDIDATES.values():
+        out |= {m for m, r in c.get("rules", {}).items() if "YL" in r}
+    return out
+
+
 class Lab:
     def __init__(self, ind_map: dict[str, pd.DataFrame] | None = None) -> None:
         ind_map = ind_map if ind_map is not None else build_indicator_map()
-        self.feats: dict[str, tuple[np.ndarray, F]] = {s: make_features(ind, s.endswith("-USD")) for s, ind in ind_map.items()}
+        yl_syms = {a["symbol"] for a in ASSETS if a["market"] in yl_markets()}
+        self.feats: dict[str, tuple[np.ndarray, F]] = {s: make_features(ind, s.endswith("-USD"), s in yl_syms) for s, ind in ind_map.items()}
         self.by_mkt: dict[str, list[str]] = {m: [] for m in MARKETS}
         for a in ASSETS:
             if a["symbol"] in self.feats:
