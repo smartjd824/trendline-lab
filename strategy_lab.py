@@ -294,6 +294,8 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
                         ra = 0
                         rb = rb + 1 if Bl[t, j] else 0
             ent = E if ent.ndim == 2 else E[:, 0]
+        elif e == "TLR":  # 추세선 프로젝트 최고 조합: 20선 돌파 & 장기(180일) 상방 추세선이 아직 내려오는 중 & 40선 위 (초기 반전)
+            ent = cross_up(c, f.ma20) & (f.lu_s < 0) & (c > f.ma40)
         elif e == "PB_TREND_REV":  # pullback_lab V6/V7 re-entry: breakout | pullback bounce | trend state | bottom reversal
             t20 = f.l <= f.ma20 * 1.01
             tsl = f.l <= f.sl * 1.01
@@ -329,6 +331,8 @@ def build_signals(f: F, cfg: Cfg, regime: np.ndarray | None) -> tuple[np.ndarray
             ex = (f.ma20 / shift(f.ma20, 5) - 1) < -float(x[3:]) / 100.0
         elif x == "HARD":  # pullback_lab V5/V6: trend broken
             ex = below_n(c, f.ma200, 2) | ((c < f.ll) & (c < f.ma200))
+        elif x == "XLL":  # 장기(180일) 하방 추세선 아래로 마감
+            ex = c < f.ll
         elif x == "SLOW":  # pullback_lab V7: both MA200 (2d) and long lows-line lost
             ex = below_n(c, f.ma200, 2) & (c < f.ll)
         else:

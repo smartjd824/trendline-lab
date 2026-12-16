@@ -24,7 +24,7 @@ from signfmt import mark, pct, pl_pct, pl_usd
 KST = timezone(timedelta(hours=9))
 LOG_PATH = Path("track/forward_log.csv")
 MKT = {"KOSPI": "🇰🇷 코스피", "KOSDAQ": "🚀 코스닥", "US": "🇺🇸 미국", "CRYPTO": "🪙 코인"}
-BOOKS = (("paper", "기울기 전략"), ("paper_ladder", "🪜 사다리 전략"), ("paper_reclaim", "🔄 120선 회복 전략"), ("paper_short", "🔻 숏 전략(시험)"), ("paper_breakout", "📈 일봉 돌파 전략"))
+BOOKS = (("paper", "기울기 전략"), ("paper_ladder", "🪜 사다리 전략"), ("paper_reclaim", "🔄 120선 회복 전략"), ("paper_short", "🔻 숏 전략(시험)"), ("paper_breakout", "📈 일봉 돌파 전략"), ("paper_reversal", "🔁 초기 반전 전략"))
 SITE_URL = "https://smartjd824.github.io/trendline-lab/"
 
 
