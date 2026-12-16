@@ -60,8 +60,12 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "V_SELL": "🔁🔴 초기 반전 매도 신호", "V_STOP": "🔁⛔ 초기 반전 비상 손절",
              "P_BUY_NEAR": "🎯🟩 눌림 반등 매수 임박", "P_BUY": "🎯🟢 눌림 반등 매수 신호", "P_SELL": "🎯🔴 눌림 반등 매도 신호", "P_STOP": "🎯⛔ 눌림 반등 비상 손절",
              "M_UP": "📐🟢 주요 하락 추세선 돌파", "M_DN": "📐🔴 주요 상승 추세선 이탈",
+             "Y_BUY": "📐⭐🟢 추세선 돌파 매수 신호 (1시간봉 상급)", "Y_SELL": "📐🔴 추세선 돌파 전략 매도", "Y_STOP": "📐⛔ 추세선 돌파 전략 손절",
+             "Y_SELL_NEAR": "📐🟧 추세선 돌파 전략 매도 임박",
+             "Z_BUY": "📐🟢 일봉 추세선 돌파 매수 신호", "Z_SELL": "📐🔴 일봉 추세선 돌파 매도", "Z_STOP": "📐⛔ 일봉 추세선 돌파 손절",
+             "Z_SELL_NEAR": "📐🟧 일봉 추세선 돌파 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld"}
 
 
 def tg(method: str, token: str, **params):
@@ -236,6 +240,10 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
         txt += "\n   🔁 초기 반전 전략 (장기 하락 추세 끝자락에서 사서 180일 하방 추세선까지 보유 · +1R·+2R이면 1계약씩 추가, 첫 추가 뒤 본전 손절 · 25년 검증 · 1년 약 2번) — 가상 매매 기록 중"
     if e["kind"].startswith("P_"):
         txt += "\n   🎯 눌림 반등 전략 (나스닥 · 상승장 속 급한 눌림에서 사서 5일선 회복에 팖 · 25년 승률 71% · 추세 전략과 따로 움직여 서로 보완) — 가상 매매 기록 중"
+    if e["kind"].startswith("Y_"):
+        txt += "\n   📐 추세선 돌파 전략 (1시간봉 · 고점 3번+ 닿은 노란 선 + 일봉 큰 흐름 상승 · 2년 시험 1회 +1.24R, 승률 43% · 표본 70회) — 가상 매매 기록 중"
+    if e["kind"].startswith("Z_"):
+        txt += "\n   📐 일봉 추세선 돌파 (고점 2번+ 닿은 일봉 노란 선 + 큰 흐름 상승 · 25년 1회 +1.26R, 세 시대 모두 플러스) — 가상 매매 기록 중"
     if e["kind"].startswith("M_"):
         txt += "\n   📐 차트의 노란 선 · 참고 알림 (매매 기록 없음)" + (" — 고점 3번 이상 닿은 강한 선" if e.get("touches", 0) >= 3 else "")
     if e["kind"].startswith("T_"):
@@ -420,7 +428,7 @@ def main() -> int:
     if token:
         me = tg("getMe", token)
         bot_user = (me.get("result") or {}).get("username", "") if me.get("ok") else ""
-    for nm, tk in (("ladder", "_ladder_trades"), ("reclaim", "_reclaim_trades"), ("short", "_short_trades"), ("breakout", "_breakout_trades"), ("reversal", "_reversal_trades"), ("dip", "_dip_trades")):
+    for nm, tk in (("ladder", "_ladder_trades"), ("reclaim", "_reclaim_trades"), ("short", "_short_trades"), ("breakout", "_breakout_trades"), ("reversal", "_reversal_trades"), ("dip", "_dip_trades"), ("tl_hour", "_tl_hour_trades"), ("tl_day", "_tl_day_trades")):
         since = int(state.setdefault(f"{nm}_since", now_ts))
         for s in summaries:
             lt = [t for t in s.pop(tk, []) if t["entry_ts"] >= since]
@@ -449,6 +457,7 @@ def main() -> int:
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
+                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD),
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",

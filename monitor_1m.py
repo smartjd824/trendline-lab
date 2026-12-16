@@ -150,7 +150,7 @@ def is_hot(summaries: list, watches: list, positions: dict, px: dict) -> tuple[b
     now = time.time()
     for s in summaries:
         evs = list(s.get("recent_events") or [])
-        for k in ("ladder", "reclaim", "short", "breakout", "reversal", "dip"):
+        for k in ("ladder", "reclaim", "short", "breakout", "reversal", "dip", "tl_hour", "tl_day"):
             evs += list((s.get(k) or {}).get("recent_events") or [])
         latest: dict = {}
         for e in sorted(evs, key=lambda x: x["ts"]):
@@ -168,7 +168,7 @@ def is_hot(summaries: list, watches: list, positions: dict, px: dict) -> tuple[b
             continue
         price, atr = px[spec["symbol"]]["close"], s.get("atr") or 0
         levels = [pos.get("stop")]
-        sid = {"L": "ladder", "R": "reclaim", "S": "short", "B": "breakout", "V": "reversal", "P": "dip"}.get(pos.get("strategy") or "")
+        sid = {"L": "ladder", "R": "reclaim", "S": "short", "B": "breakout", "V": "reversal", "P": "dip", "Y": "tl_hour", "Z": "tl_day"}.get(pos.get("strategy") or "")
         if sid:
             levels.append(((s.get(sid) or {}).get("state") or {}).get("line"))
         for lv in levels:
@@ -267,7 +267,7 @@ def main() -> None:
                 hit = p["high"] >= pos["stop"] if short else p["low"] <= pos["stop"]
                 checks.append(("stop", hit, f"⛔ ⚡맥 <b>내 손절가 도달</b> · {spec['icon']} {spec['name']} 1분봉 {'고가' if short else '저가'} {p['high'] if short else p['low']:,} {'≥' if short else '≤'} 내 손절 {pos['stop']:,}"))
             sid = pos.get("strategy")
-            info_key = {"L": "ladder", "R": "reclaim", "S": "short", "B": "breakout", "V": "reversal", "P": "dip"}.get(sid or "")
+            info_key = {"L": "ladder", "R": "reclaim", "S": "short", "B": "breakout", "V": "reversal", "P": "dip", "Y": "tl_hour", "Z": "tl_day"}.get(sid or "")
             stt = (s.get(info_key) or {}).get("state", {}) if info_key else {}
             line = stt.get("line")
             if line and "보유" in str(stt.get("status")):
@@ -276,7 +276,7 @@ def main() -> None:
                 else:
                     hit = p["close"] > line if short else p["close"] < line
                     checks.append(("line", hit, f"🚨 ⚡맥 <b>전략 매도선 아래로 내려옴</b> · {spec['icon']} {spec['name']} 지금 {p['close']:,} vs 매도선 {line:,}\n"
-                                               f"   (아직 신호 아님 — {'일봉' if info_key in ('breakout', 'reversal', 'dip') else '1시간봉'} 종가가 이대로 마감하면 매도 신호)"))
+                                               f"   (아직 신호 아님 — {'일봉' if info_key in ('breakout', 'reversal', 'dip', 'tl_day') else '1시간봉'} 종가가 이대로 마감하면 매도 신호)"))
             for tag, hit, msg in checks:
                 k = f"{code}|{tag}|{pos.get('entry')}|{pos.get('qty')}"
                 if hit and not fired.get(k):

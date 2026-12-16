@@ -1057,6 +1057,182 @@ def run_major_tl(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     return dict(events=events, state=state, lines=lines, n=n)
 
 
+# ------------------------------------------------------------------ 📐 추세선 돌파 전략 (12-16 연구: research_tl_more · research_tl_touch)
+# 1시간봉: 고점 3번+ 닿은 노란 하락선 종가 돌파 + 일봉 큰 흐름 상승(50>200) → 매수 · 사다리 10-30-60 매도 · 비상 손절 4ATR
+#   2년 3종목: 1회 +1.24R (70회, 승률 43%) — 거름망 없는 돌파 +0.67R
+# 일봉: 고점 2번+ 닿은 일봉 노란 하락선 돌파 + 큰 흐름 상승 → 매수 · 일봉 연노랑 상승선 이탈 매도 · 손절 1.5ATR
+#   25년 3종목: 1회 +1.26R (135회), 세 시대 모두 플러스
+TL_HOUR_LINES, TL_HOUR_STOP_ATR = (10, 30, 60), 4.0
+TL_HOUR_RULE = "1시간봉: 고점 3번+ 닿은 노란 하락선 위로 종가 마감 + 일봉 큰 흐름 상승(50일선>200일선) → 다음 봉 시가 매수 · 사다리 10→30→60선 매도 · 비상 손절 4 ATR"
+TL_DAY_RULE = "일봉: 고점 2번+ 닿은 일봉 노란 하락선 위로 종가 마감 + 큰 흐름 상승 → 다음 날 시가 매수 · 일봉 연노랑 상승선 아래로 마감하면 매도 · 손절 1.5 ATR"
+
+
+def regime_on_hours(d1: pd.DataFrame | None, ts_hour: np.ndarray) -> np.ndarray:
+    """1시간봉 각 봉 시점에 완성돼 있던 일봉 기준 큰 흐름 상승(50일선 > 200일선)."""
+    if d1 is None:
+        return np.zeros(len(ts_hour), bool)
+    d = d1[d1["complete"]].reset_index(drop=True)
+    c = d["close"]
+    up = (c.rolling(50, min_periods=50).mean() > c.rolling(200, min_periods=200).mean()).to_numpy()
+    done = d["ts_utc"].to_numpy() + 18 * 3600
+    i = np.searchsorted(done, ts_hour, side="right") - 1
+    return np.where(i >= 0, up[np.clip(i, 0, None)], False).astype(bool)
+
+
+def _tl_trade_loop(d: pd.DataFrame, spec: dict, P: str, label: str, buy: np.ndarray, exit_fn, stop_mult: float, bar_txt: list,
+                   buy_text, sell_near_fn=None) -> tuple[list, list, Any, Any, Any]:
+    o, l, c = (d[k].to_numpy(float) for k in ("open", "low", "close"))
+    atr = d["atr"].to_numpy(float)
+    ts = d["ts_utc"].to_numpy(np.int64)
+    tick, tv, mtv, dec = spec["tick"], spec["tick_value"], spec["micro_tick_value"], spec["decimals"]
+    events, trades = [], []
+
+    def ev(i, kind, text, price, extra=None):
+        e = dict(ts=int(ts[i]), bar_kst=bar_txt[i], kind=P + kind, text=text, price=round(float(price), dec), strategy=label, daily=P == "Z_")
+        if kind == "BUY":
+            e["atr"] = float(atr[i])
+        if extra:
+            e.update(extra)
+        events.append(e)
+
+    pos, pending_buy, pending_sell, was_near = None, None, None, False
+    for i in range(1, len(c)):
+        if pos is None:
+            if pending_buy is not None:
+                a = atr[pending_buy]
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - stop_mult * a, risk=max(1.5 * a, tick * 5), stage=0)
+                pending_buy = None
+                was_near = False
+            elif buy[i] and np.isfinite(atr[i]):
+                pending_buy = i
+                t_, extra = buy_text(i)
+                ev(i, "BUY", t_ + f" · 손절 {c[i] - stop_mult * atr[i]:,.{dec}f}", c[i], extra)
+            continue
+        p = pos
+        if pending_sell:
+            p["exit"], p["why"], p["xi"] = o[i], pending_sell, i
+            pending_sell = None
+        elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
+            px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
+            p["exit"], p["why"], p["xi"] = px, "손절", i
+            ev(i, "STOP", f"손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+        else:
+            out = exit_fn(i, p)
+            if out:
+                pending_sell = "매도"
+                ev(i, "SELL", out, c[i])
+            elif sell_near_fn:
+                nr = sell_near_fn(i, p)
+                if nr and not was_near:
+                    ev(i, "SELL_NEAR", nr, c[i])
+                was_near = bool(nr)
+        if "exit" in p:
+            raw_ticks = (p["exit"] - p["entry"]) / tick - 2 - (1 if p["why"] == "손절" else 0)
+            trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"],
+                               r=(raw_ticks * tv - spec["comm_std"]) / (p["risk"] / tick * tv), micro=raw_ticks * mtv - spec["comm_micro"], why=p["why"]))
+            pos = None
+    return events, trades, pos, pending_buy, pending_sell
+
+
+def run_tl_hour(df: pd.DataFrame, spec: dict, d1: pd.DataFrame | None) -> dict[str, Any]:
+    d = df[df["complete"]].reset_index(drop=True)
+    h, c = d["high"].to_numpy(float), d["close"].to_numpy(float)
+    atr = d["atr"].to_numpy(float)
+    dv, dt, da, _ = major_down_line(h, c, atr)
+    up = regime_on_hours(d1, d["ts_utc"].to_numpy())
+    pc = np.r_[np.nan, c[:-1]]
+    with np.errstate(invalid="ignore"):
+        buy = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3) & up).astype(float)).astype(bool)
+    cs = d["close"]
+    lines = [cs.rolling(w, min_periods=w).mean().to_numpy() for w in TL_HOUR_LINES]
+    dec = spec["decimals"]
+    bar_txt = d["time_kst"].tolist()
+
+    def stage_of(i, p):
+        st = 0
+        while st + 1 < len(lines) and lines[st][i] >= lines[st + 1][i]:
+            st += 1
+        p["stage"] = max(p["stage"], st)
+        return lines[p["stage"]][i]
+
+    def exit_fn(i, p):
+        ln = stage_of(i, p)
+        if np.isfinite(ln) and c[i] < ln:
+            return f"종가가 사다리 매도선({TL_HOUR_LINES[p['stage']]}선 {ln:,.{dec}f}) 아래 → 다음 봉 시가 매도"
+        return None
+
+    def near_fn(i, p):
+        ln = lines[p["stage"]][i]
+        if np.isfinite(ln) and (c[i] - ln) / atr[i] <= 0.3 and c[i] < pc[i]:
+            return f"가격이 사다리 매도선({TL_HOUR_LINES[p['stage']]}선 {ln:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도"
+        return None
+
+    def buy_text(i):
+        a = da[i]
+        return (f"⭐ 상급 돌파: 노란 하락선({dv[i]:,.{dec}f} · {bar_txt[a]} 꼭지 {h[a]:,.{dec}f}에서 시작 · 고점 {dt[i]}번 닿음) 위로 종가 마감 + 일봉 큰 흐름 상승 "
+                f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도)", dict(touches=int(dt[i])))
+
+    events, trades, pos, pb, ps = _tl_trade_loop(d, spec, "Y_", "추세선1h", buy, exit_fn, TL_HOUR_STOP_ATR, bar_txt, buy_text, near_fn)
+    last = len(c) - 1
+    if pos is not None:
+        px = float(df["close"].iat[-1])
+        ln = lines[pos["stage"]][last]
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+                     stage=f"{TL_HOUR_LINES[pos['stage']]}선 ({pos['stage'] + 1}단계)", line=round(float(ln), dec) if np.isfinite(ln) else None,
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / spec["tick"] * spec["micro_tick_value"], 1), pending=ps)
+    elif pb is not None:
+        state = dict(status="매수 신호", note="다음 봉 시가 매수 예정", ref=round(c[pb], dec))
+    else:
+        state = dict(status="없음", regime_up=bool(up[last]), line=round(float(dv[last]), dec) if np.isfinite(dv[last]) else None, touches=int(dt[last]))
+    return dict(events=events, trades=trades, state=state, buy_ts={e["ts"] for e in events if e["kind"] == "Y_BUY"})
+
+
+def run_tl_day(d1: pd.DataFrame, spec: dict) -> dict[str, Any]:
+    d = d1[d1["complete"]].reset_index(drop=True)
+    h, l, c = (d[k].to_numpy(float) for k in ("high", "low", "close"))
+    atr = d["atr"].to_numpy(float)
+    dv, dt, da, _ = major_down_line(h, c, atr, 5, 250)
+    K = 2 * float(np.nanmax(h))
+    uv, ut, _, _ = major_down_line(K - l, K - c, atr, 5, 250)
+    uv = K - uv
+    cs = d["close"]
+    up = (cs.rolling(50, min_periods=50).mean() > cs.rolling(200, min_periods=200).mean()).to_numpy()
+    pc = np.r_[np.nan, c[:-1]]
+    puv = np.r_[np.nan, uv[:-1]]
+    with np.errstate(invalid="ignore"):
+        buy = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 2) & up).astype(float)).astype(bool)
+    dec = spec["decimals"]
+    bar_txt = (pd.to_datetime(d["ts_utc"], unit="s", utc=True).dt.tz_convert("America/New_York").dt.strftime("%m-%d") + " 일봉").tolist()
+
+    def exit_fn(i, p):
+        if np.isfinite(uv[i]) and np.isfinite(puv[i]) and c[i] < uv[i] and pc[i] >= puv[i]:
+            return f"종가가 일봉 연노랑 상승선({uv[i]:,.{dec}f} · 저점 {ut[i]}번 닿음) 아래 → 다음 날 시가 매도"
+        return None
+
+    def near_fn(i, p):
+        if np.isfinite(uv[i]) and (c[i] - uv[i]) / atr[i] <= 0.3 and c[i] < pc[i] and c[i] >= uv[i]:
+            return f"가격이 일봉 연노랑 상승선({uv[i]:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도"
+        return None
+
+    def buy_text(i):
+        a = da[i]
+        return (f"일봉 노란 하락선({dv[i]:,.{dec}f} · {bar_txt[a]} 꼭지 {h[a]:,.{dec}f}에서 시작 · 고점 {dt[i]}번 닿음) 위로 종가 마감 + 큰 흐름 상승 "
+                f"→ 다음 날 시가 매수 (일봉 연노랑 상승선 이탈 때 매도)", dict(touches=int(dt[i])))
+
+    events, trades, pos, pb, ps = _tl_trade_loop(d, spec, "Z_", "추세선일봉", buy, exit_fn, 1.5, bar_txt, buy_text, near_fn)
+    last = len(c) - 1
+    if pos is not None:
+        px = float(c[-1])
+        state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=bar_txt[pos["ei"]], stop=round(pos["stop"], dec),
+                     stage="일봉 연노랑 상승선", line=round(float(uv[last]), dec) if np.isfinite(uv[last]) else None,
+                     r_now=round((px - pos["entry"]) / pos["risk"], 2), micro_now=round((px - pos["entry"]) / spec["tick"] * spec["micro_tick_value"], 1), pending=ps)
+    elif pb is not None:
+        state = dict(status="매수 신호", note="다음 날 시가 매수 예정", ref=round(c[pb], dec))
+    else:
+        state = dict(status="없음", regime_up=bool(up[last]), line=round(float(dv[last]), dec) if np.isfinite(dv[last]) else None, touches=int(dt[last]))
+    return dict(events=events, trades=trades, state=state)
+
+
 def run_bigtrend(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     """🌊 큰 추세 참고 알림 (매매 기록 없음): 180일 상단 추세선 돌파 + 200일선 위·상승 → 시작, 180일 하단 추세선 이탈 → 끝."""
     d = df[df["complete"]].reset_index(drop=True)
@@ -1151,7 +1327,9 @@ def chart_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, mon
           "R_STOP": ("aboveBar", "#ff1744", "square", "120회복 손절"),
           "S_SHORT": ("aboveBar", "#ff6d00", "arrowDown", "숏"), "S_COVER": ("belowBar", "#76ff03", "arrowUp", "되사기"),
           "S_STOP": ("belowBar", "#ff1744", "square", "숏 손절"),
-          "M_UP": ("belowBar", "#ffd600", "arrowUp", "추세선 돌파"), "M_DN": ("aboveBar", "#ffd600", "arrowDown", "추세선 이탈")}
+          "M_UP": ("belowBar", "#ffd600", "arrowUp", "추세선 돌파"),
+          "Y_BUY": ("belowBar", "#ffd600", "arrowUp", "⭐추세선 매수"), "Y_SELL": ("aboveBar", "#ffab00", "arrowDown", "추세선 매도"),
+          "Y_STOP": ("aboveBar", "#ff1744", "square", "추세선 손절"), "M_DN": ("aboveBar", "#ffd600", "arrowDown", "추세선 이탈")}
     out["markers"] = [dict(time=e["ts"] + KST_OFFSET, position=mk[e["kind"]][0], color=mk[e["kind"]][1], shape=mk[e["kind"]][2],
                            text=mk[e["kind"]][3]) for e in events if e["ts"] + KST_OFFSET >= t0 and e["kind"] in mk]
     return out
@@ -1186,6 +1364,10 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     dip = run_dip(d1, spec) if sym in DIP_SYMBOLS and d1 is not None else None
     mtl = run_major_tl(df60, spec)
     regime = big_regime(d1) if d1 is not None else None
+    tlh = run_tl_hour(df60, spec, d1)
+    tld = run_tl_day(d1, spec) if d1 is not None else None
+    # 상급 돌파는 전략 매수 신호(Y_BUY)로 알리므로 같은 봉의 참고 알림(M_UP)은 뺌
+    mtl["events"] = [e for e in mtl["events"] if not (e["kind"] == "M_UP" and e["ts"] in tlh["buy_ts"])]
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
@@ -1231,7 +1413,7 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     )
     if sh and SHORT_MODE.get(sym) == "hourly":
         extra_events += sh["events"]          # 1시간봉 숏만 차트 표시 (일봉 숏은 표 · 알림으로)
-    extra_events += mtl["events"]
+    extra_events += mtl["events"] + tlh["events"]
     charts = {"60m": chart_payload(df60, res["events"] + extra_events, 1100, spec["decimals"], month_bars=480)}
     # 주요 추세선 (노란 선): 시작 꼭지/바닥 → 다음 봉 위치까지
     c60 = df60[df60["complete"]].reset_index(drop=True)
@@ -1270,6 +1452,12 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         summary["_breakout_trades"] = brk["trades"]
         extra_events = extra_events + brk["events"]          # 일봉이라 1시간봉 차트에는 표시 안 함 (표 · 알림)
     summary["regime"] = regime
+    summary["tl_hour"] = dict(state=tlh["state"], backtest=bt_summary(tlh["trades"]), recent_events=tlh["events"][-10:][::-1], rule=TL_HOUR_RULE)
+    summary["_tl_hour_trades"] = tlh["trades"]
+    if tld:
+        summary["tl_day"] = dict(state=tld["state"], backtest=bt_summary(tld["trades"]), recent_events=tld["events"][-10:][::-1], rule=TL_DAY_RULE)
+        summary["_tl_day_trades"] = tld["trades"]
+        extra_events = extra_events + tld["events"]
     summary["majortl"] = dict(state=mtl["state"], recent_events=mtl["events"][-10:][::-1],
                               rule="큰 꼭지에서 낮아진 고점들을 잇는 하락 추세선(노랑) 위로 1시간봉 종가 마감 → 돌파 알림 · 바닥에서 높아진 저점들을 잇는 상승 추세선(연노랑 점선) 아래로 → 이탈 알림")
     if dip:

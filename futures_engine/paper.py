@@ -18,21 +18,22 @@ import pandas as pd
 KST = timezone(timedelta(hours=9))
 DELAY = 600   # 10분
 BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT, BOOK_BREAKOUT = "paper", "paper_ladder", "paper_reclaim", "paper_short", "paper_breakout"
-BOOK_REVERSAL, BOOK_DIP = "paper_reversal", "paper_dip"
-BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT, BOOK_BREAKOUT, BOOK_REVERSAL, BOOK_DIP)
+BOOK_REVERSAL, BOOK_DIP, BOOK_TLH, BOOK_TLD = "paper_reversal", "paper_dip", "paper_tl_hour", "paper_tl_day"
+BOOKS = (BOOK_SLOPE, BOOK_LADDER, BOOK_RECLAIM, BOOK_SHORT, BOOK_BREAKOUT, BOOK_REVERSAL, BOOK_DIP, BOOK_TLH, BOOK_TLD)
 BOOK_LABEL = {BOOK_SLOPE: "기울기 전략", BOOK_LADDER: "🪜 사다리 전략", BOOK_RECLAIM: "🔄 120선 회복 전략", BOOK_SHORT: "🔻 숏 전략(시험)",
-              BOOK_BREAKOUT: "📈 일봉 돌파 전략", BOOK_REVERSAL: "🔁 초기 반전 전략", BOOK_DIP: "🎯 눌림 반등 전략"}
-BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT", "B_BUY", "V_BUY", "P_BUY")
+              BOOK_BREAKOUT: "📈 일봉 돌파 전략", BOOK_REVERSAL: "🔁 초기 반전 전략", BOOK_DIP: "🎯 눌림 반등 전략",
+              BOOK_TLH: "📐 추세선 돌파 (1시간봉)", BOOK_TLD: "📐 일봉 추세선 돌파"}
+BUY_KINDS = ("BUY", "L_BUY", "R_BUY", "S_SHORT", "B_BUY", "V_BUY", "P_BUY", "Y_BUY", "Z_BUY")
 ADD_KINDS = ("B_ADD", "V_ADD")   # 피라미딩 추가 매수 (보유 중일 때만)          # 진입 (숏은 매도 진입)
-SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP", "B_SELL", "B_STOP", "B_HALF", "B_HALF_TL", "B_SELL_REST", "V_SELL", "V_STOP", "P_SELL", "P_STOP")   # 청산
+SELL_KINDS = ("HALF", "SELL_ALL", "SELL_REST", "STOP", "L_SELL", "L_STOP", "R_SELL", "R_STOP", "S_COVER", "S_STOP", "B_SELL", "B_STOP", "B_HALF", "B_HALF_TL", "B_SELL_REST", "V_SELL", "V_STOP", "P_SELL", "P_STOP", "Y_SELL", "Y_STOP", "Z_SELL", "Z_STOP")   # 청산
 CLOSE_UNITS = {"HALF": ["A"], "SELL_ALL": ["A", "B"], "SELL_REST": ["B"], "STOP": ["A", "B"],
                "L_SELL": ["A", "B"], "L_STOP": ["A", "B"], "R_SELL": ["A", "B"], "R_STOP": ["A", "B"],
                "S_COVER": ["A", "B"], "S_STOP": ["A", "B"], "B_SELL": ["A", "B", "C"], "B_STOP": ["A", "B", "C"],
-               "B_HALF": ["A", "C"], "B_HALF_TL": ["B"], "B_SELL_REST": ["B", "C"], "V_SELL": ["A", "C", "D"], "V_STOP": ["A", "C", "D"], "P_SELL": ["A"], "P_STOP": ["A"]}
+               "B_HALF": ["A", "C"], "B_HALF_TL": ["B"], "B_SELL_REST": ["B", "C"], "V_SELL": ["A", "C", "D"], "V_STOP": ["A", "C", "D"], "P_SELL": ["A"], "P_STOP": ["A"], "Y_SELL": ["A"], "Y_STOP": ["A"], "Z_SELL": ["A"], "Z_STOP": ["A"]}
 LABEL = {"HALF": "절반 매도", "SELL_ALL": "전부 매도", "SELL_REST": "나머지 매도", "STOP": "손절",
          "L_SELL": "매도", "L_STOP": "비상 손절", "R_SELL": "매도", "R_STOP": "비상 손절", "S_COVER": "되사기(숏 청산)", "S_STOP": "숏 손절",
-         "B_SELL": "전부 매도", "B_STOP": "손절", "B_HALF": "절반 매도(50일선)", "B_HALF_TL": "절반 매도(추세선)", "B_SELL_REST": "나머지 매도(추세선)", "V_SELL": "매도", "V_STOP": "비상 손절", "P_SELL": "매도", "P_STOP": "비상 손절"}
-STOP_KINDS = ("STOP", "L_STOP", "R_STOP", "S_STOP", "B_STOP", "V_STOP", "P_STOP")
+         "B_SELL": "전부 매도", "B_STOP": "손절", "B_HALF": "절반 매도(50일선)", "B_HALF_TL": "절반 매도(추세선)", "B_SELL_REST": "나머지 매도(추세선)", "V_SELL": "매도", "V_STOP": "비상 손절", "P_SELL": "매도", "P_STOP": "비상 손절", "Y_SELL": "매도", "Y_STOP": "손절", "Z_SELL": "매도", "Z_STOP": "손절"}
+STOP_KINDS = ("STOP", "L_STOP", "R_STOP", "S_STOP", "B_STOP", "V_STOP", "P_STOP", "Y_STOP", "Z_STOP")
 
 
 def side(key: str) -> int:
@@ -43,7 +44,7 @@ def side(key: str) -> int:
 def book_of(kind: str) -> str:
     return (BOOK_LADDER if kind.startswith("L_") else BOOK_RECLAIM if kind.startswith("R_")
             else BOOK_SHORT if kind.startswith("S_") else BOOK_BREAKOUT if kind.startswith("B_")
-            else BOOK_REVERSAL if kind.startswith("V_") else BOOK_DIP if kind.startswith("P_") else BOOK_SLOPE)
+            else BOOK_REVERSAL if kind.startswith("V_") else BOOK_DIP if kind.startswith("P_") else BOOK_TLH if kind.startswith("Y_") else BOOK_TLD if kind.startswith("Z_") else BOOK_SLOPE)
 
 
 def book(state: dict, key: str = BOOK_SLOPE) -> dict:

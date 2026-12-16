@@ -117,6 +117,8 @@ STRAT_INFO = {
     "B": dict(name="📈 일봉 돌파 전략", key="breakout", words=("돌파",), qty=2),
     "V": dict(name="🔁 초기 반전 전략", key="reversal", words=("반전",), qty=1),
     "P": dict(name="🎯 눌림 반등 전략", key="dip", words=("반등", "눌림"), qty=1),
+    "Y": dict(name="📐 추세선 돌파 (1시간봉)", key="tl_hour", words=("추세선",), qty=1),
+    "Z": dict(name="📐 일봉 추세선 돌파", key="tl_day", words=("일봉추세선",), qty=1),
 }
 
 
