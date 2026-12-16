@@ -27,13 +27,14 @@ import httpx
 
 from futures_engine.engine import FUTURES, SLOPE_ALERT_SYMBOLS, analyze_symbol
 from futures_engine import paper
-from futures_engine.extras import (decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd,
-                                   position_line, upcoming)
+from futures_engine.extras import (STRAT_INFO, decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd,
+                                   position_analysis, position_line, strat_of_kind, upcoming)
 
 LIVE_SINCE_DEFAULT = int(datetime(2026, 11, 28, 13, 47, tzinfo=timezone(timedelta(hours=9))).timestamp())  # 실제 운영 시작
 HELP = ("🤖 <b>선물 봇 명령</b>\n"
         "/현황 — 지금 3종목 상태\n"
-        "/보유 NQ 26800.25 2 마이크로 26500 — 내 포지션 등록 (종목 가격 계약수 [마이크로|표준] [내 손절])\n"
+        "/보유 NQ 26800.25 2 마이크로 26500 반전 — 내 포지션 등록 (종목 가격 계약수 [마이크로|표준] [내 손절] [전략: 기울기·사다리·회복·숏·돌파·반전])\n"
+        "✅ 매수 알림 밑 '샀어요' 버튼을 누르면 그 전략 기준으로 자동 등록 (가격은 알림 기준가 — 다르면 /보유로 고치기)\n"
         "/정리 NQ — 내 포지션 등록 해제\n"
         "/야간해제 · /오늘밤 · /야간제한 — 00~07시 알림 설정\n"
         "※ 명령은 매시간 7분 전후 실행 때 처리되어 답장까지 최대 1시간 걸립니다.")
@@ -67,11 +68,16 @@ def tg(method: str, token: str, **params):
         return {"ok": False, "description": str(exc)}
 
 
-def send(token: str, chat: str, text: str, dry: bool) -> bool:
+def send(token: str, chat: str, text, dry: bool) -> bool:
+    """text: 문자열 또는 (문자열, 버튼 줄 목록)."""
+    buttons = None
+    if isinstance(text, tuple):
+        text, buttons = text
     if dry or not token or not chat:
-        print("----- (보내지 않음) -----\n" + text)
+        print("----- (보내지 않음) -----\n" + text + (f"\n[버튼] {[b[0]['text'] for b in buttons]}" if buttons else ""))
         return True
-    res = tg("sendMessage", token, chat_id=chat, text=text, parse_mode="HTML", disable_web_page_preview=True)
+    extra = {"reply_markup": {"inline_keyboard": buttons}} if buttons else {}
+    res = tg("sendMessage", token, chat_id=chat, text=text, parse_mode="HTML", disable_web_page_preview=True, **extra)
     if not res.get("ok"):
         print("텔레그램 실패:", res.get("description"))
     return bool(res.get("ok"))
@@ -81,13 +87,19 @@ def read_commands(token: str, chat: str, state: dict, now: datetime) -> list[str
     """봇에 온 야간 알림 명령 처리. 처리한 내용(답장용 문구) 목록을 돌려줌."""
     if not token or not chat:
         return []
-    res = tg("getUpdates", token, offset=int(state.get("tg_offset", 0)) + 1, timeout=0, allowed_updates=["message"])
+    res = tg("getUpdates", token, offset=int(state.get("tg_offset", 0)) + 1, timeout=0, allowed_updates=["message", "callback_query"])
     if not res.get("ok"):
         print("명령 읽기 실패:", res.get("description"))
         return []
     done = []
     for up in res.get("result", []):
         state["tg_offset"] = max(int(state.get("tg_offset", 0)), int(up["update_id"]))
+        cq = up.get("callback_query")
+        if cq:
+            if str(((cq.get("message") or {}).get("chat") or {}).get("id")) != str(chat).strip():
+                continue
+            done += handle_buy_button(token, state, cq)
+            continue
         msg = up.get("message") or {}
         if str((msg.get("chat") or {}).get("id")) != str(chat).strip():
             continue   # 내 대화방에서 온 명령만
@@ -111,7 +123,9 @@ def read_commands(token: str, chat: str, state: dict, now: datetime) -> list[str
             else:
                 positions[code] = pos
                 done.append(f"💼 {code} 내 포지션 등록: {pos['entry']:,} · {pos['qty']}계약({'마이크로' if pos['size'] == 'micro' else '표준'})"
-                            + (f" · 내 손절 {pos['stop']:,}" if pos.get("stop") else "") + "\n신호가 나오면 내 손익과 함께 알려 드립니다.")
+                            + (f" · 내 손절 {pos['stop']:,}" if pos.get("stop") else "")
+                            + (f" · 기준 전략 {STRAT_INFO[pos['strategy']]['name']}" if pos.get("strategy") else " · 전략 지정 없음(모든 전략 신호에 손익 표시)")
+                            + "\n신호가 나오면 내 손익과 함께 알려 드립니다.")
             state["positions_enc"] = encrypt(positions, token)
             continue
         if cmd in ("night_on", "야간해제"):
@@ -125,6 +139,27 @@ def read_commands(token: str, chat: str, state: dict, now: datetime) -> list[str
             state["night"] = {"mode": "quiet"}
             done.append("😴 야간 알림 제한을 다시 켰습니다. 00~07시 신호는 아침에 모아서 보냅니다.")
     return done
+
+
+def handle_buy_button(token: str, state: dict, cq: dict) -> list[str]:
+    """'✅ 샀어요' 버튼: buy|종목|전략|가격 → 그 전략 기준 내 포지션 등록."""
+    data = (cq.get("data") or "").split("|")
+    tg("answerCallbackQuery", token, callback_query_id=cq.get("id"), text="등록 요청을 받았어요. 다음 실행(최대 30분) 때 확인 메시지를 보내요.")
+    if len(data) != 4 or data[0] != "buy" or data[2] not in STRAT_INFO:
+        return []
+    code, sid = data[1].upper(), data[2]
+    try:
+        price = float(data[3])
+    except ValueError:
+        return []
+    positions = decrypt(state.get("positions_enc", ""), token) if state.get("positions_enc") else {}
+    pos = dict(entry=price, qty=STRAT_INFO[sid]["qty"], size="micro", stop=None, since=datetime.now(KST).strftime("%m-%d %H:%M"),
+               strategy=sid, side="short" if sid == "S" else "long")
+    positions[code] = pos
+    state["positions_enc"] = encrypt(positions, token)
+    return [f"💼 <b>{code} 내 포지션 등록</b> ({STRAT_INFO[sid]['name']} 기준) · 마이크로 {pos['qty']}계약 @ {price:,} (알림 기준가)\n"
+            f"이제 이 전략의 매도 신호가 나오면 🚨 표시와 함께 내 손익·매도선까지 거리를 알려 드려요.\n"
+            f"실제 체결가가 다르면: /보유 {code} 실제가격 {pos['qty']} 마이크로 [내손절] {STRAT_INFO[sid]['words'][0]} · 팔았으면: /정리 {code}"]
 
 
 def night_status(state: dict, now: datetime) -> dict:
@@ -156,7 +191,17 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     if e["kind"] in ("BUY", "BUY_NEAR"):
         txt += f"\n   손절 기준 1계약 위험: 마이크로 약 ${s['risk_micro']:,} · 표준 약 ${s['risk_std']:,}"
     if positions and s["code"] in positions:
-        txt += "\n   " + position_line(s, positions[s["code"]])
+        pos = positions[s["code"]]
+        mine = pos.get("strategy") and strat_of_kind(e["kind"]) == pos["strategy"]
+        is_exit = any(k in e["kind"] for k in ("SELL", "HALF", "STOP", "COVER", "REST"))
+        if mine and is_exit:
+            txt = "🚨 <b>내 포지션 매도 알림</b> (내가 산 전략)\n" + txt
+        elif pos.get("strategy") and is_exit:
+            txt += f"\n   ℹ️ 참고: 내 포지션은 {STRAT_INFO[pos['strategy']]['name']} 기준 — 이 신호는 다른 전략"
+        txt += "\n   " + position_line(s, pos)
+        an = position_analysis(s, pos)
+        if an:
+            txt += "\n   " + an
     econ = [x for x in (econ or []) if "Crude" not in x["title"] or s["code"] == "CL"]
     if econ:
         txt += "\n   ⚠️ 곧 발표: " + ", ".join(f"{x['ko']} {fmt_event_time(x['ts'])}" for x in econ[:3]) + " — 발표 전후 급변동 주의"
@@ -237,7 +282,14 @@ def main() -> int:
         msgs.append(r)
     if new_events:
         lines = []
+        buttons = []
         for s, e in new_events:
+            if e["kind"] in paper.BUY_KINDS:
+                sid = strat_of_kind(e["kind"])
+                label = f"✅ 샀어요 · {s['icon']}{s['name']} {STRAT_INFO[sid]['name']} @{e['price']:,}"
+                if sid == "S":
+                    label = label.replace("샀어요", "숏 들어갔어요")
+                buttons.append([{"text": label[:64], "callback_data": f"buy|{s['code']}|{sid}|{e['price']}"[:64]}])
             ln = fmt_event(s, e, positions, econ_soon)
             if e["kind"] in paper.SELL_KINDS:
                 pl = paper.open_line(state, s, paper.book_of(e["kind"]))
@@ -245,15 +297,24 @@ def main() -> int:
                     ln += "\n   " + pl
             lines.append(ln)
         if night["allowed"]:
-            msgs.append("⚡ <b>선물 알림</b>\n\n" + "\n\n".join(lines))
+            body = "⚡ <b>선물 알림</b>\n\n" + "\n\n".join(lines)
+            msgs.append((body, buttons) if buttons else body)
         else:
             pending.extend(lines)
+            state.setdefault("pending_buttons", []).extend(buttons)
     # 내 포지션 손절선 도달 (한 번만)
     pos_changed = False
     for s in summaries:
         p_ = positions.get(s["code"])
-        if p_ and p_.get("stop") and not p_.get("stop_alerted") and s["price"] <= p_["stop"]:
-            line = f"⛔ <b>내 손절선 도달</b> · {s['icon']} {html.escape(s['name'])} 현재 {s['price']:,} ≤ 내 손절 {p_['stop']:,}\n   " + position_line(s, p_)
+        if p_ and p_.get("strategy") and not p_.get("exit_alerted"):
+            an = position_analysis(s, p_)
+            if an and "보유 상태가 아님" in an:
+                (msgs if night["allowed"] else pending).append(f"🚨 <b>내 포지션 점검</b> · {s['icon']} {html.escape(s['name'])}\n   " + position_line(s, p_) + "\n   " + an)
+                p_["exit_alerted"] = True
+                pos_changed = True
+        short_ = bool(p_) and p_.get("side") == "short"
+        if p_ and p_.get("stop") and not p_.get("stop_alerted") and ((s["price"] >= p_["stop"]) if short_ else (s["price"] <= p_["stop"])):
+            line = f"⛔ <b>내 손절선 도달</b> · {s['icon']} {html.escape(s['name'])} 현재 {s['price']:,} {'≥' if short_ else '≤'} 내 손절 {p_['stop']:,}\n   " + position_line(s, p_)
             (msgs if night["allowed"] else pending).append(line)
             p_["stop_alerted"] = True
             pos_changed = True
@@ -267,11 +328,15 @@ def main() -> int:
         (msgs if night["allowed"] else pending).extend(paper_msgs)
     flushed = False
     if pending and night["allowed"]:
-        msgs.append("🌙 <b>밤사이 선물 신호</b> (00~07시)\n\n" + "\n\n".join(pending))
+        pb = state.pop("pending_buttons", [])
+        body = "🌙 <b>밤사이 선물 신호</b> (00~07시)\n\n" + "\n\n".join(pending)
+        msgs.append((body, pb) if pb else body)
         state["pending"] = []
         flushed = True
     if (morning_due or args.force_summary) and summaries:
-        body = "\n".join(fmt_state(s) + (("\n   " + position_line(s, positions[s["code"]])) if s["code"] in positions else "") for s in summaries)
+        body = "\n".join(fmt_state(s) + (("\n   " + position_line(s, positions[s["code"]])
+                                            + (("\n   " + position_analysis(s, positions[s["code"]])) if position_analysis(s, positions[s["code"]]) else ""))
+                                           if s["code"] in positions else "") for s in summaries)
         nxt = upcoming(cal, now_ts, 72)
         cal_txt = ("\n\n📅 3일 안 주요 지표: " + ", ".join(f"{x['ko']} {fmt_event_time(x['ts'])}" for x in nxt[:5])) if nxt else ""
         msgs.append(f"☀️ <b>선물 현황</b> {now:%m-%d %H:%M}\n{body}{cal_txt}\n\n야간 알림 제한: {night['label']}\n🔗 {SITE_URL}")

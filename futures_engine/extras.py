@@ -108,6 +108,51 @@ def decrypt(blob: str, secret: str) -> Any:
         return {}
 
 
+# 내가 산 전략 (알림 종류 앞글자 → 전략) — '샀어요' 버튼·/보유 명령의 전략 이름
+STRAT_INFO = {
+    "X": dict(name="기울기 전략", key=None, words=("기울기",), qty=1),
+    "L": dict(name="🪜 사다리 전략", key="ladder", words=("사다리",), qty=1),
+    "R": dict(name="🔄 120선 회복 전략", key="reclaim", words=("회복", "120"), qty=1),
+    "S": dict(name="🔻 숏 전략", key="short", words=("숏",), qty=1),
+    "B": dict(name="📈 일봉 돌파 전략", key="breakout", words=("돌파",), qty=2),
+    "V": dict(name="🔁 초기 반전 전략", key="reversal", words=("반전",), qty=1),
+}
+
+
+def strat_of_kind(kind: str) -> str:
+    return kind[0] if len(kind) > 1 and kind[1] == "_" and kind[0] in STRAT_INFO else "X"
+
+
+def position_analysis(s: dict, pos: dict) -> str | None:
+    """내가 산 전략 기준 분석 한 줄: 그 전략의 매도선까지 거리 · 손절 · 전략 상태."""
+    sid = pos.get("strategy")
+    if not sid or sid not in STRAT_INFO:
+        return None
+    info = STRAT_INFO[sid]
+    st = (s.get(info["key"]) or {}).get("state") if info["key"] else s.get("state")
+    if not st:
+        return f"🧭 내 기준({info['name']}): 이 종목은 이 전략 대상이 아님"
+    price = s["price"]
+    short = pos.get("side") == "short"
+    status = st.get("status") or ""
+    if status in ("매수 신호", "숏 신호"):
+        return f"🧭 내 기준({info['name']}): 전략도 다음 봉 시가에 {'숏' if short else '매수'} 예정 — 같은 흐름"
+    if "보유" in status:
+        parts = []
+        line = st.get("line")
+        if line is not None:
+            gap = (price - line) / price * 100 * (-1 if short else 1)
+            parts.append(f"매도 기준 {st.get('stage') or st.get('line_name') or '기준선'} {line:,} ({gap:.1f}% 여유)")
+        elif sid == "X":
+            parts.append(f"매도 기준: 20일선 기울기 꺾임 (지금 기울기 {s['state'].get('s20')})")
+        if st.get("stop") is not None:
+            parts.append(f"전략 손절 {st['stop']:,}")
+        if st.get("pending"):
+            parts.append("⚠️ 다음 봉 매도 예정")
+        return f"🧭 내 기준({info['name']}): " + " · ".join(parts)
+    return f"🧭 내 기준({info['name']}): ⚠️ 이 전략은 지금 보유 상태가 아님 (매도 신호·손절이 이미 났음) → 매도 검토"
+
+
 def parse_position_cmd(cmd: str) -> tuple[str, dict | None] | None:
     """텔레그램 명령 해석.
     pos_NQ_26800p25_2_MNQ[_26500]  → NQ 26800.25에 마이크로 2계약 (손절 26500 선택)
@@ -126,6 +171,12 @@ def parse_position_cmd(cmd: str) -> tuple[str, dict | None] | None:
         return None
     if not parts:
         return None
+    strategy = None
+    for sid, info in STRAT_INFO.items():   # '반전'·'돌파' 같은 전략 이름이 들어 있으면 그 전략 기준으로
+        for w in info["words"]:
+            if w in parts[1:]:
+                strategy = sid
+                parts = [x for x in parts if x != w]
     code = parts[0].upper()
     if len(parts) >= 2 and parts[1].lower() in ("close", "정리"):
         return code, None
@@ -137,13 +188,16 @@ def parse_position_cmd(cmd: str) -> tuple[str, dict | None] | None:
         stop = float(parts[4].replace("p", ".")) if len(parts) > 4 else None
     except Exception:
         return None
-    return code, dict(entry=price, qty=max(1, qty), size=size, stop=stop, since=datetime.now(KST).strftime("%m-%d %H:%M"))
+    return code, dict(entry=price, qty=max(1, qty), size=size, stop=stop, since=datetime.now(KST).strftime("%m-%d %H:%M"),
+                      strategy=strategy, side="short" if strategy == "S" else "long")
 
 
 def position_line(s: dict, pos: dict) -> str:
     """내 포지션 손익 한 줄."""
     tv = s["micro_tick_value"] if pos["size"] == "micro" else s["tick_value"]
-    pnl = (s["price"] - pos["entry"]) / s["tick"] * tv * pos["qty"]
+    sg = -1 if pos.get("side") == "short" else 1
+    pnl = sg * (s["price"] - pos["entry"]) / s["tick"] * tv * pos["qty"]
     name = s["micro"] if pos["size"] == "micro" else s["code"]
     stop_txt = f" · 내 손절 {pos['stop']:,}" if pos.get("stop") else ""
-    return f"💼 내 포지션: {name} {pos['qty']}계약 @ {pos['entry']:,} → 현재 {s['price']:,} ({pl_usd(pnl)}){stop_txt}"
+    strat = f" [{STRAT_INFO[pos['strategy']]['name']}]" if pos.get("strategy") in STRAT_INFO else ""
+    return f"💼 내 {'숏 ' if sg < 0 else ''}포지션{strat}: {name} {pos['qty']}계약 @ {pos['entry']:,} → 현재 {s['price']:,} ({pl_usd(pnl)}){stop_txt}"
