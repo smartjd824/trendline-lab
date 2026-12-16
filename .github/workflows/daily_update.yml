@@ -64,6 +64,13 @@ jobs:
           SITE_PASSCODE: ${{ secrets.SITE_PASSCODE }}
         run: uv run python build_static_site.py
 
+      - name: 텔레그램으로 등록한 내 주식 가져오기 (futures-data 브랜치 · 봇 토큰으로 암호화된 상태 파일)
+        run: |
+          mkdir -p futures_out
+          if git fetch --depth=1 origin futures-data; then
+            git archive FETCH_HEAD futures/state.json | tar -x -C futures_out || true
+          fi
+
       - name: 텔레그램 알림 발송 + 모의 성과 기록
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.notify != 'false'
         env:

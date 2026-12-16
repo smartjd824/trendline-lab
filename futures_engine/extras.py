@@ -201,3 +201,50 @@ def position_line(s: dict, pos: dict) -> str:
     stop_txt = f" · 내 손절 {pos['stop']:,}" if pos.get("stop") else ""
     strat = f" [{STRAT_INFO[pos['strategy']]['name']}]" if pos.get("strategy") in STRAT_INFO else ""
     return f"💼 내 {'숏 ' if sg < 0 else ''}포지션{strat}: {name} {pos['qty']}계약 @ {pos['entry']:,} → 현재 {s['price']:,} ({pl_usd(pnl)}){stop_txt}"
+
+
+# ------------------------------------------------------------------ 주식·코인 보유 등록 (텔레그램 → 아침·오후 주식 리포트에서 평가)
+def resolve_stock(q: str) -> tuple[str | None, list[str]]:
+    """이름·종목코드로 사이트 종목 찾기. (찾은 기호 또는 None, 후보 이름들)"""
+    from config import ASSET_MAP
+    q = q.strip()
+    if not q:
+        return None, []
+    qu = q.upper()
+    if qu in ASSET_MAP:
+        return qu, []
+    for suf in (".KS", ".KQ", "-USD"):
+        if qu + suf in ASSET_MAP:
+            return qu + suf, []
+    exact = [k for k, a in ASSET_MAP.items() if a["name"].replace(" ", "").lower() == q.replace(" ", "").lower()]
+    if len(exact) == 1:
+        return exact[0], []
+    part = [k for k, a in ASSET_MAP.items() if q.replace(" ", "").lower() in a["name"].replace(" ", "").lower()]
+    if len(part) == 1:
+        return part[0], []
+    return None, [ASSET_MAP[k]["name"] for k in (exact or part)][:8]
+
+
+def parse_stock_cmd(cmd: str) -> tuple | None:
+    """'주식보유 삼성전자 71000 10 [손절가]' · '주식정리 삼성전자' · '주식목록'"""
+    c = cmd.strip()
+    if c in ("주식목록", "주식"):
+        return ("list",)
+    if c.startswith("주식정리"):
+        q = c[len("주식정리"):].strip()
+        return ("del", q) if q else None
+    if not c.startswith("주식보유"):
+        return None
+    parts = c[len("주식보유"):].split()
+    if len(parts) < 2:
+        return ("help",)
+    # 이름에 띄어쓰기가 있을 수 있음 → 뒤에서부터 숫자만 떼어냄
+    nums = []
+    while len(parts) > 1 and parts[-1].replace(",", "").replace(".", "", 1).isdigit() and len(nums) < 3:   # 맨 앞(종목)은 남김 — 코드가 숫자여도
+        nums.insert(0, float(parts.pop().replace(",", "")))
+    if not parts or not nums:
+        return ("help",)
+    price = nums[0]
+    qty = nums[1] if len(nums) > 1 else None
+    stop = nums[2] if len(nums) > 2 else None
+    return ("add", " ".join(parts), price, qty, stop)

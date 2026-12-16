@@ -27,8 +27,8 @@ import httpx
 
 from futures_engine.engine import FUTURES, SLOPE_ALERT_SYMBOLS, analyze_symbol
 from futures_engine import paper
-from futures_engine.extras import (STRAT_INFO, decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd,
-                                   position_analysis, position_line, strat_of_kind, upcoming)
+from futures_engine.extras import (STRAT_INFO, decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd, parse_stock_cmd,
+                                   position_analysis, position_line, resolve_stock, strat_of_kind, upcoming)
 
 LIVE_SINCE_DEFAULT = int(datetime(2026, 11, 28, 13, 47, tzinfo=timezone(timedelta(hours=9))).timestamp())  # 실제 운영 시작
 HELP = ("🤖 <b>선물 봇 명령</b>\n"
@@ -36,6 +36,8 @@ HELP = ("🤖 <b>선물 봇 명령</b>\n"
         "/보유 NQ 26800.25 2 마이크로 26500 반전 — 내 포지션 등록 (종목 가격 계약수 [마이크로|표준] [내 손절] [전략: 기울기·사다리·회복·숏·돌파·반전])\n"
         "✅ 매수 알림 밑 '샀어요' 버튼을 누르면 그 전략 기준으로 자동 등록 (가격은 알림 기준가 — 다르면 /보유로 고치기)\n"
         "/정리 NQ — 내 포지션 등록 해제\n"
+        "/주식보유 삼성전자 71000 10 65000 — 주식·코인 보유 등록 (이름 또는 코드 · 평균가 · 수량 · [내 손절]) → 아침·오후 리포트에서 평가\n"
+        "/주식정리 삼성전자 — 주식 보유 해제 · /주식목록 — 등록한 주식 보기\n"
         "/야간해제 · /오늘밤 · /야간제한 — 00~07시 알림 설정\n"
         "※ 명령은 매시간 7분 전후 실행 때 처리되어 답장까지 최대 1시간 걸립니다.")
 
@@ -112,6 +114,10 @@ def read_commands(token: str, chat: str, state: dict, now: datetime) -> list[str
         if cmd in ("도움", "help", "명령"):
             done.append(HELP)
             continue
+        sc = parse_stock_cmd(cmd)
+        if sc:
+            done.append(handle_stock_cmd(token, state, sc))
+            continue
         pc = parse_position_cmd(cmd)
         if pc:
             code, pos = pc
@@ -160,6 +166,37 @@ def handle_buy_button(token: str, state: dict, cq: dict) -> list[str]:
     return [f"💼 <b>{code} 내 포지션 등록</b> ({STRAT_INFO[sid]['name']} 기준) · 마이크로 {pos['qty']}계약 @ {price:,} (알림 기준가)\n"
             f"이제 이 전략의 매도 신호가 나오면 🚨 표시와 함께 내 손익·매도선까지 거리를 알려 드려요.\n"
             f"실제 체결가가 다르면: /보유 {code} 실제가격 {pos['qty']} 마이크로 [내손절] {STRAT_INFO[sid]['words'][0]} · 팔았으면: /정리 {code}"]
+
+
+def handle_stock_cmd(token: str, state: dict, sc: tuple) -> str:
+    """주식·코인 보유 등록 — 암호화해서 상태에 저장, 아침·오후 리포트(telegram_brief)가 읽어서 평가."""
+    from config import ASSET_MAP
+    stocks = decrypt(state.get("stocks_enc", ""), token) if state.get("stocks_enc") else {}
+    kind = sc[0]
+    if kind == "help":
+        return "📝 형식: /주식보유 종목이름(또는 코드) 평균가 [수량] [내 손절가]\n예) /주식보유 삼성전자 71000 10 65000 · /주식보유 AAPL 195.5 3 · /주식보유 BTC 92000"
+    if kind == "list":
+        if not stocks:
+            return "📋 텔레그램으로 등록한 주식이 없습니다. (/주식보유 로 등록)"
+        rows = [f"• {html.escape(h['name'])} ({h['symbol']}) 평균가 {h['avgPrice']:,g}" + (f" · {h['qty']:g}주" if h.get("qty") else "")
+                + (f" · 내 손절 {h['customStop']:,g}" if h.get("customStop") else "") for h in stocks.values()]
+        return "📋 <b>텔레그램으로 등록한 내 주식</b>\n" + "\n".join(rows) + "\n※ 아침·오후 리포트의 '내 보유종목'에서 매일 평가합니다."
+    sym, cands = resolve_stock(sc[1])
+    if not sym:
+        return (f"❓ '{html.escape(sc[1])}'을(를) 찾지 못했어요." + (f" 혹시: {', '.join(cands)}" if cands else " 사이트 종목 목록에 있는 이름이나 코드로 보내 주세요."))
+    name = ASSET_MAP[sym]["name"]
+    if kind == "del":
+        if stocks.pop(sym, None) is None:
+            return f"ℹ️ {html.escape(name)}은(는) 텔레그램 등록 목록에 없어요."
+        state["stocks_enc"] = encrypt(stocks, token)
+        return f"🗑 {html.escape(name)} 보유 등록을 지웠습니다."
+    _, _, price, qty, stop = sc
+    stocks[sym] = dict(symbol=sym, name=name, avgPrice=price, qty=qty, customStop=stop, source="telegram",
+                       since=datetime.now(KST).strftime("%Y-%m-%d"))
+    state["stocks_enc"] = encrypt(stocks, token)
+    return (f"📌 <b>{html.escape(name)}</b> ({sym}) 보유 등록 · 평균가 {price:,g}" + (f" · {qty:g}주" if qty else "")
+            + (f" · 내 손절 {stop:,g}" if stop else " · 손절은 자동(전략 손절가 또는 평균가 -8%)")
+            + "\n다음 아침·오후 리포트의 '내 보유종목'에서 손절선·매도 점검·익절 검토를 알려 드려요. 팔았으면: /주식정리 " + html.escape(name))
 
 
 def night_status(state: dict, now: datetime) -> dict:

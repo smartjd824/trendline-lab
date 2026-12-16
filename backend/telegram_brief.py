@@ -85,14 +85,32 @@ def load_holdings() -> list[dict]:
     if not raw:
         p = Path(__file__).resolve().parent.parent / "data" / "my_holdings.json"
         raw = p.read_text(encoding="utf-8") if p.exists() else ""
-    if not raw:
-        return []
+    hs: list[dict] = []
+    if raw:
+        try:
+            obj = json.loads(raw)
+            hs = obj.get("holdings", obj) if isinstance(obj, dict) else obj
+            hs = [h for h in hs if isinstance(h, dict) and h.get("symbol")]
+        except Exception:
+            hs = []
+    # 3순위(합침): 텔레그램 /주식보유 로 등록한 것 — 선물 상태 파일에 봇 토큰으로 암호화돼 있음 (같은 종목이면 텔레그램 쪽 우선)
+    tg_h = load_telegram_holdings()
+    if tg_h:
+        hs = [h for h in hs if h["symbol"] not in tg_h] + list(tg_h.values())
+    return hs
+
+
+def load_telegram_holdings() -> dict:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    path = Path(os.environ.get("FUTURES_STATE_PATH", "futures_out/futures/state.json"))
+    if not token or not path.exists():
+        return {}
     try:
-        obj = json.loads(raw)
-        hs = obj.get("holdings", obj) if isinstance(obj, dict) else obj
-        return [h for h in hs if isinstance(h, dict) and h.get("symbol")]
+        from futures_engine.extras import decrypt
+        st = json.loads(path.read_text(encoding="utf-8"))
+        return decrypt(st.get("stocks_enc", ""), token) if st.get("stocks_enc") else {}
     except Exception:
-        return []
+        return {}
 
 
 def holding_status(h: dict, it: dict) -> tuple[int, str, str, float]:
