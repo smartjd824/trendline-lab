@@ -950,6 +950,113 @@ def run_dip(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     return dict(events=events, trades=trades, state=state)
 
 
+# ------------------------------------------------------------------ 큰 흐름 (12-16 연구: research_regime_ls · research_regime_short_fast · research_tl_short_daily)
+# 일봉 50일선 > 200일선 → 상승(롱) · 아니면 하락(쉬기). 25년: 상승일 때만 롱이면 나스닥 최대 낙폭 -71% → -28%.
+# 하락 흐름에서 숏은 200·120·100·60일선, 노란 추세선과 함께 써도 꾸준히 벌지 못함 → 숏 대신 '쉬기'
+def big_regime(d1: pd.DataFrame) -> dict[str, Any]:
+    d = d1[d1["complete"]].reset_index(drop=True)
+    c = d["close"]
+    ma50, ma200 = c.rolling(50, min_periods=50).mean(), c.rolling(200, min_periods=200).mean()
+    if not np.isfinite(ma200.iat[-1]):
+        return dict(up=None, label="판정 불가 (일봉 부족)")
+    up = bool(ma50.iat[-1] > ma200.iat[-1])
+    # 언제부터 이 흐름인지
+    st = (ma50 > ma200).to_numpy()
+    k = len(st) - 1
+    while k > 0 and st[k - 1] == st[-1] and np.isfinite(ma200.iat[k - 1]):
+        k -= 1
+    since = pd.to_datetime(d["ts_utc"].iat[k], unit="s", utc=True).tz_convert("America/New_York").strftime("%Y-%m-%d")
+    return dict(up=up, label="상승" if up else "하락", ma50=round(float(ma50.iat[-1]), 4), ma200=round(float(ma200.iat[-1]), 4),
+                close=round(float(c.iat[-1]), 4), above200=bool(c.iat[-1] > ma200.iat[-1]), since=since,
+                gap_pct=round(float((ma50.iat[-1] / ma200.iat[-1] - 1) * 100), 2))
+
+
+# ------------------------------------------------------------------ 주요 추세선 (사람이 긋는 방식, 12-16 연구: research_major_tl)
+# 큰 꼭지(뒤로 더 높은 고가가 없는 스윙 고점)에서 낮아진 스윙 고점들을 잇는 하락 추세선 · 아직 종가로 안 깨진 선 · 닿은 고점이 많은 선
+# 1시간봉 2년: 고점 3개 이상 닿은 선 돌파 → 사다리 매도 시 1회 +0.67R (지금 사다리 +0.35R), 3종목·앞뒤 모두 플러스
+MAJOR_K, MAJOR_L = 12, 480          # 스윙 판정 좌우 12봉 · 최근 480봉(약 한 달) 안
+MAJOR_ALERT_TOUCH = 3               # 알림·표시는 고점/저점 3번 이상 닿은 강한 선이 깨질 때만 (2번 닿은 선은 그리기만)
+
+
+def major_down_line(h: np.ndarray, c: np.ndarray, atr: np.ndarray, k: int = MAJOR_K, L: int = MAJOR_L, min_touch: int = 2):
+    """봉 t마다 t-1까지 자료로 그은 '주요 하락 추세선'의 t 위치 값 · 닿은 스윙 고점 수 · 시작점 · 기울기."""
+    n = len(h)
+    val = np.full(n, np.nan); touch = np.zeros(n, int); anc = np.full(n, -1); slope = np.full(n, np.nan)
+    piv: list[int] = []
+    for t in range(2 * k + 2, n):
+        i = t - 1 - k
+        if h[i] == h[i - k:i + k + 1].max():
+            piv.append(i)
+        P = [p for p in piv if p >= t - L]
+        if len(P) < 2:
+            continue
+        best = None
+        for a in reversed(P):
+            if a + 1 < t and h[a] < h[a + 1:t].max():
+                continue                                   # 뒤로 더 높은 고가가 있으면 꼭지가 아님
+            later = [b for b in P if b > a + k]
+            if not later:
+                continue
+            sl = max((h[b] - h[a]) / (b - a) for b in later)
+            if sl >= 0:
+                continue
+            line = h[a] + sl * (np.arange(a, t) - a)
+            if (c[a:t] > line + 1e-12).any():
+                continue                                   # 이미 종가로 깨진 선
+            tol = 0.3 * np.nanmedian(atr[max(0, t - 50):t])
+            tc = sum(1 for p in P if p >= a and abs(h[p] - (h[a] + sl * (p - a))) <= tol)
+            cand = (tc, -a, a, sl)
+            if tc >= min_touch and (best is None or cand > best):
+                best = cand
+        if best:
+            tc, _, a, sl = best
+            val[t], touch[t], anc[t], slope[t] = h[a] + sl * (t - a), tc, a, sl
+    return val, touch, anc, slope
+
+
+def run_major_tl(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
+    """주요 하락 추세선(저항) 돌파 · 주요 상승 추세선(지지) 이탈 — 참고 알림 + 차트 노란 선."""
+    d = df[df["complete"]].reset_index(drop=True)
+    h, l, c = (d[k].to_numpy(float) for k in ("high", "low", "close"))
+    atr = d["atr"].to_numpy(float)
+    ts = d["ts_utc"].to_numpy(np.int64)
+    dec = spec["decimals"]
+    dv, dt, da, ds = major_down_line(h, c, atr)
+    K = 2 * float(np.nanmax(h))
+    uv_m, ut, ua, us = major_down_line(K - l, K - c, atr)     # 위아래 뒤집어 같은 계산 = 상승 추세선(저가)
+    uv, us = K - uv_m, -us
+    events: list[dict] = []
+    pc = np.r_[np.nan, c[:-1]]
+    for t in range(1, len(c)):
+        if np.isfinite(dv[t]) and np.isfinite(dv[t - 1]) and c[t] > dv[t] and pc[t] <= dv[t - 1] and dt[t] >= MAJOR_ALERT_TOUCH:
+            a = da[t]
+            events.append(dict(ts=int(ts[t]), bar_kst=d["time_kst"].iat[t], kind="M_UP", strategy="주요추세선", price=round(float(c[t]), dec), touches=int(dt[t]),
+                               text=f"주요 하락 추세선({dv[t]:,.{dec}f} · {d['time_kst'].iat[a]} 꼭지 {h[a]:,.{dec}f}에서 시작 · 고점 {dt[t]}번 닿음) 위로 종가 마감 → "
+                                    + "강한 선 돌파 (1시간봉 2년 시험: 돌파 뒤 사다리식으로 보유 시 1회 +0.67R)"))
+        if np.isfinite(uv[t]) and np.isfinite(uv[t - 1]) and c[t] < uv[t] and pc[t] >= uv[t - 1] and ut[t] >= MAJOR_ALERT_TOUCH:
+            a = ua[t]
+            events.append(dict(ts=int(ts[t]), bar_kst=d["time_kst"].iat[t], kind="M_DN", strategy="주요추세선", price=round(float(c[t]), dec), touches=int(ut[t]),
+                               text=f"주요 상승 추세선({uv[t]:,.{dec}f} · {d['time_kst'].iat[a]} 바닥 {l[a]:,.{dec}f}에서 시작 · 저점 {ut[t]}번 닿음) 아래로 종가 마감 → 보유 중이면 매도 점검"))
+    # 지금 살아 있는 선 (마지막 완성 봉까지 자료로 다음 봉 위치까지 연장)
+    n = len(c)
+    hh, cc, aa = np.r_[h, h[-1]], np.r_[c, c[-1]], np.r_[atr, atr[-1]]
+    v2, t2, a2, s2 = major_down_line(hh[-(MAJOR_L + 60):], cc[-(MAJOR_L + 60):], aa[-(MAJOR_L + 60):])
+    off = n + 1 - len(hh[-(MAJOR_L + 60):])
+    lines = {}
+    if np.isfinite(v2[-1]):
+        a = int(a2[-1]) + off
+        lines["down"] = dict(anchor_i=a, anchor_ts=int(ts[a]), anchor_val=float(h[a]), slope=float(s2[-1]), touches=int(t2[-1]),
+                             now=round(float(h[a] + s2[-1] * (n - a)), dec))
+    ll_, cc2 = np.r_[l, l[-1]], np.r_[c, c[-1]]
+    v3, t3, a3, s3 = major_down_line((K - ll_)[-(MAJOR_L + 60):], (K - cc2)[-(MAJOR_L + 60):], aa[-(MAJOR_L + 60):])
+    if np.isfinite(v3[-1]):
+        a = int(a3[-1]) + off
+        lines["up"] = dict(anchor_i=a, anchor_ts=int(ts[a]), anchor_val=float(l[a]), slope=float(-s3[-1]), touches=int(t3[-1]),
+                           now=round(float(l[a] - s3[-1] * (n - a)), dec))
+    state = dict(down=lines.get("down"), up=lines.get("up"), bar_seconds=3600, last_ts=int(ts[-1]))
+    return dict(events=events, state=state, lines=lines, n=n)
+
+
 def run_bigtrend(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
     """🌊 큰 추세 참고 알림 (매매 기록 없음): 180일 상단 추세선 돌파 + 200일선 위·상승 → 시작, 180일 하단 추세선 이탈 → 끝."""
     d = df[df["complete"]].reset_index(drop=True)
@@ -1043,7 +1150,8 @@ def chart_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, mon
           "R_BUY": ("belowBar", "#b388ff", "arrowUp", "120회복 매수"), "R_SELL": ("aboveBar", "#ea80fc", "arrowDown", "120회복 매도"),
           "R_STOP": ("aboveBar", "#ff1744", "square", "120회복 손절"),
           "S_SHORT": ("aboveBar", "#ff6d00", "arrowDown", "숏"), "S_COVER": ("belowBar", "#76ff03", "arrowUp", "되사기"),
-          "S_STOP": ("belowBar", "#ff1744", "square", "숏 손절")}
+          "S_STOP": ("belowBar", "#ff1744", "square", "숏 손절"),
+          "M_UP": ("belowBar", "#ffd600", "arrowUp", "추세선 돌파"), "M_DN": ("aboveBar", "#ffd600", "arrowDown", "추세선 이탈")}
     out["markers"] = [dict(time=e["ts"] + KST_OFFSET, position=mk[e["kind"]][0], color=mk[e["kind"]][1], shape=mk[e["kind"]][2],
                            text=mk[e["kind"]][3]) for e in events if e["ts"] + KST_OFFSET >= t0 and e["kind"] in mk]
     return out
@@ -1063,7 +1171,7 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     rec = run_ladder(df60, spec, "reclaim") if sym in RECLAIM_SYMBOLS else None
     sh = brk = None
     d1 = None
-    if SHORT_MODE.get(sym) == "daily" or sym in BREAKOUT_SYMBOLS or sym in BIGTREND_SYMBOLS or sym in REVERSAL_SYMBOLS or sym in DIP_SYMBOLS:
+    if True:   # 일봉: 일봉 전략들 + 큰 흐름(50일선·200일선) 판정
         dd = yahoo_history(sym, "2y", "1d")
         if len(dd) > 230:
             d1 = indicators(dd, 18 * 3600)   # 일봉 = 뉴욕 0시 표기, 17시 마감 → 18시 뒤 완성
@@ -1076,6 +1184,8 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     big = run_bigtrend(d1, spec) if sym in BIGTREND_SYMBOLS and d1 is not None else None
     rev = run_reversal(d1, spec) if sym in REVERSAL_SYMBOLS and d1 is not None else None
     dip = run_dip(d1, spec) if sym in DIP_SYMBOLS and d1 is not None else None
+    mtl = run_major_tl(df60, spec)
+    regime = big_regime(d1) if d1 is not None else None
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
@@ -1121,7 +1231,23 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     )
     if sh and SHORT_MODE.get(sym) == "hourly":
         extra_events += sh["events"]          # 1시간봉 숏만 차트 표시 (일봉 숏은 표 · 알림으로)
-    charts = {"60m": chart_payload(df60, res["events"] + extra_events, 1100, spec["decimals"], month_bars=480)}   # 약 7주, 최장기선=1달(약 480봉)
+    extra_events += mtl["events"]
+    charts = {"60m": chart_payload(df60, res["events"] + extra_events, 1100, spec["decimals"], month_bars=480)}
+    # 주요 추세선 (노란 선): 시작 꼭지/바닥 → 다음 봉 위치까지
+    c60 = df60[df60["complete"]].reset_index(drop=True)
+    t_kst = (c60["ts_utc"] + KST_OFFSET).astype(int).to_numpy()
+    first_shown = int(charts["60m"]["candles"][0]["time"]) if charts["60m"]["candles"] else 0
+    for key, label, color, dashed in (("down", "주요 하락 추세선", "#ffd600", False), ("up", "주요 상승 추세선", "#fff59d", True)):
+        ln = mtl["lines"].get(key)
+        if not ln:
+            continue
+        a, sl = ln["anchor_i"], ln["slope"]
+        i0 = a if t_kst[a] >= first_shown else int(np.searchsorted(t_kst, first_shown))
+        v0 = ln["anchor_val"] + sl * (i0 - a)
+        last_i = len(t_kst) - 1
+        charts["60m"]["trendlines"].append(dict(label=f"{label} (닿음 {ln['touches']})", color=color, width=3, dashed=dashed,
+                                                points=[dict(time=int(t_kst[i0]), value=round(float(v0), spec["decimals"] + 1)),
+                                                        dict(time=int(t_kst[last_i]), value=round(float(ln["anchor_val"] + sl * (last_i - a)), spec["decimals"] + 1))]))   # 약 7주, 최장기선=1달(약 480봉)
     if not df15.empty:
         charts["15m"] = chart_payload(df15, [], 2400, spec["decimals"], month_bars=1900)   # 약 1달
     summary["_trades_all"] = res["trades"]
@@ -1143,6 +1269,9 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
         summary["breakout"] = dict(state=brk["state"], backtest=bt_summary(brk["trades"]), recent_events=brk["events"][-10:][::-1], rule=BREAKOUT_RULE)
         summary["_breakout_trades"] = brk["trades"]
         extra_events = extra_events + brk["events"]          # 일봉이라 1시간봉 차트에는 표시 안 함 (표 · 알림)
+    summary["regime"] = regime
+    summary["majortl"] = dict(state=mtl["state"], recent_events=mtl["events"][-10:][::-1],
+                              rule="큰 꼭지에서 낮아진 고점들을 잇는 하락 추세선(노랑) 위로 1시간봉 종가 마감 → 돌파 알림 · 바닥에서 높아진 저점들을 잇는 상승 추세선(연노랑 점선) 아래로 → 이탈 알림")
     if dip:
         summary["dip"] = dict(state=dip["state"], backtest=bt_summary(dip["trades"]), recent_events=dip["events"][-10:][::-1], rule=DIP_RULE)
         summary["_dip_trades"] = dip["trades"]

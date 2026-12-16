@@ -59,8 +59,9 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "V_BUY_NEAR": "🔁🟩 초기 반전 매수 임박", "V_BUY": "🔁🟢 초기 반전 매수 신호", "V_SELL_NEAR": "🔁🟧 초기 반전 매도 임박",
              "V_SELL": "🔁🔴 초기 반전 매도 신호", "V_STOP": "🔁⛔ 초기 반전 비상 손절",
              "P_BUY_NEAR": "🎯🟩 눌림 반등 매수 임박", "P_BUY": "🎯🟢 눌림 반등 매수 신호", "P_SELL": "🎯🔴 눌림 반등 매도 신호", "P_STOP": "🎯⛔ 눌림 반등 비상 손절",
+             "M_UP": "📐🟢 주요 하락 추세선 돌파", "M_DN": "📐🔴 주요 상승 추세선 이탈",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl"}
 
 
 def tg(method: str, token: str, **params):
@@ -235,8 +236,16 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
         txt += "\n   🔁 초기 반전 전략 (장기 하락 추세 끝자락에서 사서 180일 하방 추세선까지 보유 · +1R·+2R이면 1계약씩 추가, 첫 추가 뒤 본전 손절 · 25년 검증 · 1년 약 2번) — 가상 매매 기록 중"
     if e["kind"].startswith("P_"):
         txt += "\n   🎯 눌림 반등 전략 (나스닥 · 상승장 속 급한 눌림에서 사서 5일선 회복에 팖 · 25년 승률 71% · 추세 전략과 따로 움직여 서로 보완) — 가상 매매 기록 중"
+    if e["kind"].startswith("M_"):
+        txt += "\n   📐 차트의 노란 선 · 참고 알림 (매매 기록 없음)" + (" — 고점 3번 이상 닿은 강한 선" if e.get("touches", 0) >= 3 else "")
     if e["kind"].startswith("T_"):
         txt += "\n   🌊 참고 알림 (매매 기록 없음) — 큰 추세가 오는 해에 크게 벌었던 신호 (예: 2024년 금), 다른 해는 본전 근처"
+    rg = s.get("regime") or {}
+    is_buyish = e["kind"].endswith(("BUY", "BUY_NEAR", "ADD")) or e["kind"] == "M_UP"
+    if is_buyish and rg.get("up") is False:
+        txt += (f"\n   ⚠️ <b>큰 흐름 하락</b> (일봉 50일선 < 200일선, {rg.get('since')}부터) — 25년 시험: 하락 흐름에선 쉬는 편이 낙폭을 크게 줄임 → 신규 매수는 쉬거나 작게")
+    elif is_buyish and rg.get("up"):
+        txt += f"\n   📈 큰 흐름 상승 ✅ (일봉 50일선 > 200일선)"
     if e["kind"] in ("BUY", "BUY_NEAR"):
         txt += f"\n   손절 기준 1계약 위험: 마이크로 약 ${s['risk_micro']:,} · 표준 약 ${s['risk_std']:,}"
     if positions and s["code"] in positions:
@@ -259,7 +268,9 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
 
 def fmt_state(s: dict) -> str:
     st = s["state"]
-    base = f"{s['icon']} <b>{html.escape(s['name'])}</b> {s['price']:,} ({s['day_chg_pct']:+.2f}%) · "
+    rg = s.get("regime") or {}
+    flow = "" if rg.get("up") is None else (" · 큰 흐름 📈상승" if rg["up"] else " · 큰 흐름 ⏸하락(쉬기)")
+    base = f"{s['icon']} <b>{html.escape(s['name'])}</b> {s['price']:,} ({s['day_chg_pct']:+.2f}%){flow} · "
     if st["status"] in ("없음",):
         cond = "200일선 위" if st.get("above200") else "200일선 아래"
         return base + f"관망 ({cond}, 20일선 기울기 {st.get('s20')})"
@@ -443,6 +454,8 @@ def main() -> int:
                             stop="처음 손절 1.5 × ATR",
                             sell_half="금·나스닥: 기울기 꺾이면 절반, 종가 200일선 아래면 나머지",
                             sell_all="크루드 오일: 기울기 꺾이면 전부"))
+    if token and chat:
+        state["chat_enc"] = encrypt({"chat": chat}, token)     # 맥 1분 감시기가 토큰만으로 채팅 ID를 찾을 수 있게 (봇 토큰으로 암호화)
     (out / "latest.json").write_text(json.dumps(latest, ensure_ascii=False, indent=1), encoding="utf-8")
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[선물] {now:%m-%d %H:%M} 종목 {len(summaries)}개 · 새 신호 {len(new_events)}건 · 보낸 메시지 {len(msgs)}개 · 야간 {night['label']} · 오류 {errors}")
