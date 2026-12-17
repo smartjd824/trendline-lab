@@ -2894,7 +2894,7 @@ function stockTlHtml(ss, sum) {
     .map((e) => `<tr><td>${escHtml(e.nm)}</td><td class="muted">${escHtml(e.bar_kst)}</td><td>${escHtml(e.kind)}</td><td class="num">${Number(e.price).toLocaleString()}</td></tr>`).join("");
   const bt = (sum && sum.bt) || {};
   const btTxt = ["US", "KR"].map((m) => bt[m] ? `${m === "US" ? "🇺🇸 미국" : "🇰🇷 코스피"} ${bt[m].n}회 · 이김 ${bt[m].win} · 1회 평균 ${pct(bt[m].n ? bt[m].ret_sum / bt[m].n : 0)}` : "").join(" / ");
-  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📈📐 <b>주식 노란 선 전략 (1시간봉 · 미국 29 · 코스피 29)</b> — 고점 3번+ 닿은 노란 하락선 돌파 + 일봉 큰 흐름 상승 + 정배열(5>25>75) 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (참고 알림)</div>
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📈📐 <b>주식 노란 선 전략 (1시간봉 · 미국 29 · 코스피 29 + KODEX 200)</b> — 고점 3번+ 닿은 노란 하락선 돌파 + 일봉 큰 흐름 상승 + 정배열(5>25>75) 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (참고 알림)</div>
     <div class="muted">운영 시작(${escHtml((sum && sum.since) || "")}) 뒤 ${sum ? sum.n : 0}건 · 이김 ${sum ? sum.win : 0} · 합 ${pct(sum ? sum.ret_sum : 0)} &nbsp;|&nbsp; 지난 1년 기록: ${btTxt}${ok.length < ss.length ? ` · 시세 실패 ${ss.length - ok.length}종목` : ""}</div>
     ${active ? `<table class="data-table"><thead><tr><th>종목</th><th>지금</th></tr></thead><tbody>${active}</tbody></table>` : `<div class="muted">지금 보유·매수 신호 종목 없음 (조건이 까다로워 1주일에 1~2번 정도)</div>`}
     ${near ? `<div class="muted">노란 선 바로 아래(3% 안, 3번+ 닿음): ${near}</div>` : ""}
