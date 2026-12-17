@@ -65,11 +65,13 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "Z_BUY": "📐🟢 일봉 추세선 돌파 매수 신호", "Z_SELL": "📐🔴 일봉 추세선 돌파 매도", "Z_STOP": "📐⛔ 일봉 추세선 돌파 손절",
              "Z_SELL_NEAR": "📐🟧 일봉 추세선 돌파 매도 임박",
              "C_BUY": "🪙📐🟢 코인 노란 선 돌파 매수", "C_SELL": "🪙🔴 코인 노란 선 전략 매도", "C_STOP": "🪙⛔ 코인 노란 선 전략 손절",
-             "C_SELL_NEAR": "🪙🟧 코인 노란 선 전략 매도 임박",
+             "C_SELL_NEAR": "🪙🟧 코인 노란 선 전략 매도 임박", "C_PART": "🪙🟡 코인 노란 선 1/3 이익 실현 (손절 본전으로)",
+             "G_BUY": "📊🟢 코인 정배열 매수 (4시간봉)", "G_SELL": "📊🔴 코인 정배열 전략 매도", "G_STOP": "📊⛔ 코인 정배열 전략 손절",
+             "G_SELL_NEAR": "📊🟧 코인 정배열 전략 매도 임박", "G_PART": "📊🟡 코인 정배열 1/3 이익 실현 (손절 본전으로)",
              "K_BUY": "📈📐🟢 주식 노란 선 돌파 매수 (1시간봉)", "K_SELL": "📈🔴 주식 노란 선 전략 매도", "K_STOP": "📈⛔ 주식 노란 선 전략 손절",
              "K_SELL_NEAR": "📈🟧 주식 노란 선 전략 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma"}
 
 
 def tg(method: str, token: str, **params):
@@ -245,7 +247,11 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     if e["kind"].startswith("P_"):
         txt += "\n   🎯 눌림 반등 전략 (나스닥 · 상승장 속 급한 눌림에서 사서 5일선 회복에 팖 · 25년 승률 71% · 추세 전략과 따로 움직여 서로 보완) — 가상 매매 기록 중"
     if e["kind"].startswith("C_"):
-        txt += "\n   🪙 코인 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 · 사다리 매도 · 2023~2026 시험 1회 +0.7R, 해마다 플러스 · 최근 두 달은 하락장이라 부진)"
+        txt += ("\n   🪙 코인 노란 선 전략 (체인링크 1시간봉 · 노란 선 3번+ 돌파 + 200선 위 + MACD 0선·시그널 위 · "
+                "BTC 상승장이면 사다리로 끝까지, 하락장이면 +2 ATR에서 1/3 챙기고 본전 손절 · 2019~2022 +32% · 2023~2026 +41%)")
+    if e["kind"].startswith("G_"):
+        txt += ("\n   📊 코인 정배열 전략 (비트코인·리플 4시간봉 · 5>60>40 → 5>40>60 + 200선 위 + MACD 0선·시그널 위 · "
+                "BTC 상승장이면 사다리로 끝까지, 하락장이면 +2 ATR에서 1/3 챙기고 본전 손절 · 안 본 2019~2022 검증: 비트코인 +814%·리플 +224%)")
     if e["kind"].startswith("K_"):
         txt += ("\n   📈📐 주식 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 + 일봉 큰 흐름 상승 + 정배열 5>25>75 · 사다리 매도 · "
                 "최근 2년 시험 1회 미국 +2.2% · 코스피 +3.4%, 승률 40% 안팎) — 참고 알림 · 운영 기록 중")
@@ -352,7 +358,7 @@ def main() -> int:
     coins = []
     try:
         from futures_engine import coin_engine
-        coin_since = int(state.setdefault("coin_since", now_ts))
+        coin_since = int(state.setdefault("coin_since_v2", now_ts))     # 12-18 새 규칙(리플·체인링크)부터 다시 셈
         for cs in coin_engine.scan():
             evs, trs = cs.pop("_events", []), cs.pop("_trades", [])
             coins.append(cs)
@@ -371,6 +377,30 @@ def main() -> int:
                                            exit_kst=datetime.fromtimestamp(t["exit_ts"], KST).strftime("%m-%d %H:%M"), ret_pct=round(t["ret_pct"], 2)) for t in lt[-10:][::-1]])
     except Exception as exc:  # noqa: BLE001
         errors.append(f"코인: {exc}")
+
+    # 📊 코인 정배열 전략 (바이낸스 4시간봉 · 비트코인 · 리플)
+    coins_ma = []
+    try:
+        from futures_engine import coin_engine
+        ma_since = int(state.setdefault("coinma_since", now_ts))
+        for cs in coin_engine.scan_ma():
+            evs, trs = cs.pop("_events", []), cs.pop("_trades", [])
+            coins_ma.append(cs)
+            if cs.get("error"):
+                errors.append(f"{cs['name']}(정배열): {cs['error']}")
+                continue
+            key = cs["symbol"] + "|coinma"
+            if first_run or key not in last_ts:
+                last_ts[key] = max([e["ts"] for e in evs] + [0])
+            else:
+                new_events += [(cs, e) for e in evs if e["ts"] > int(last_ts[key])]
+            lt = [t for t in trs if t["entry_ts"] >= ma_since]
+            cs["live"] = dict(since=datetime.fromtimestamp(ma_since, KST).strftime("%Y-%m-%d %H:%M"), n=len(lt),
+                              win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
+                              trades=[dict(entry_kst=datetime.fromtimestamp(t["entry_ts"], KST).strftime("%m-%d %H:%M"),
+                                           exit_kst=datetime.fromtimestamp(t["exit_ts"], KST).strftime("%m-%d %H:%M"), ret_pct=round(t["ret_pct"], 2)) for t in lt[-10:][::-1]])
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"코인 정배열: {exc}")
 
     # 📈📐 주식 노란 선 전략 (미국 29 · 코스피 29, 야후 1시간봉) — 실패해도 선물·코인 알림은 그대로
     stocks = []
@@ -524,7 +554,7 @@ def main() -> int:
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
-                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins,
+                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma,
                   stocks=stocks, stock_summary=stock_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
