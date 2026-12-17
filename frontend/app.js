@@ -2984,7 +2984,7 @@ async function renderFutDetail() {
     if (key === "reversal" && ls.status === "없음") st = `관망 · 180일 상방 추세선 ${ls.up_falling ? "하락 중 ✅" : "하락 아님"} · 40일선 ${ls.above40 ? "위 ✅" : "아래"} · 20일선 ${ls.ma20 != null ? Number(ls.ma20).toLocaleString() : "-"}${ls.dist20_pct != null ? ` (지금 ${ls.dist20_pct >= 0 ? "+" : ""}${ls.dist20_pct}%)` : ""} — 조건이 맞은 상태에서 20일선 위로 돌파하면 매수`;
     if (key === "dip" && ls.status === "없음") st = `관망 · 200일선 ${ls.above200 ? "위 ✅" : "아래 (매수 안 함)"} · 2일 RSI ${ls.rsi2} — 200일선 위에서 10 아래로 마감하면 매수`;
     if (key === "dip" && ls.status === "보유") st = `💼 보유 · 진입 ${escHtml(ls.entry_kst)} ${Number(ls.entry).toLocaleString()} · 이익 실현: 종가 > 5일선 ${Number(ls.line).toLocaleString()} · 남은 ${ls.days_left}일 · 비상 손절 ${Number(ls.stop).toLocaleString()} · 지금 <b class="${ls.r_now >= 0 ? "pos" : "neg"}">${ls.r_now >= 0 ? "+" : ""}${ls.r_now}R</b>`;
-    if ((key === "tl_hour" || key === "tl_day") && ls.status === "없음") st = `관망 · 노란 하락선 ${ls.line != null ? Number(ls.line).toLocaleString() : "없음"}${ls.line != null ? ` (닿음 ${ls.touches}번)` : ""} · 큰 흐름 ${ls.regime_up ? "상승 ✅" : "하락 — 매수 안 함"}`;
+    if ((key === "tl_hour" || key === "tl_day") && ls.status === "없음") st = `관망 · 노란 하락선 ${ls.line != null ? Number(ls.line).toLocaleString() : "없음"}${ls.line != null ? ` (닿음 ${ls.touches}번)` : ""} · 큰 흐름 ${ls.regime_up ? "상승 ✅" : "하락 — 매수 안 함"}${key === "tl_hour" && ls.aligned != null ? ` · 정배열(5>25>75) ${ls.aligned ? "✅" : "아님 — 매수 안 함"}` : ""}`;
     if (key === "majortl") {
       const dn = ls.down, up = ls.up;
       st = (dn ? `하락 추세선(노랑) 지금 <b>${Number(dn.now).toLocaleString()}</b> · 고점 ${dn.touches}번 닿음 — 1시간봉 종가가 위로 마감하면 돌파 알림` : "살아 있는 하락 추세선 없음")

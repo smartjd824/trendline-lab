@@ -1058,12 +1058,14 @@ def run_major_tl(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ 📐 추세선 돌파 전략 (12-16 연구: research_tl_more · research_tl_touch)
-# 1시간봉: 고점 3번+ 닿은 노란 하락선 종가 돌파 + 일봉 큰 흐름 상승(50>200) → 매수 · 사다리 10-30-60 매도 · 비상 손절 4ATR
-#   2년 3종목: 1회 +1.24R (70회, 승률 43%) — 거름망 없는 돌파 +0.67R
+# 1시간봉: 고점 3번+ 닿은 노란 하락선 종가 돌파 + 일봉 큰 흐름 상승(50>200) + 1시간봉 정배열(5>25>75) → 매수 · 사다리 10-30-60 매도 · 비상 손절 4ATR
+#   12-17 research_tl_compare (2024-07~ 3종목): 정배열 추가 전 69회 승률 42% 1회 +1.18R → 추가 후 44회 승률 55% +2.03R
+#   (앞·뒤 절반 +2.78/+1.35R, 나스닥·금·원유 모두 개선) — 거름망 없는 돌파 +0.67R
 # 일봉: 고점 2번+ 닿은 일봉 노란 하락선 돌파 + 큰 흐름 상승 → 매수 · 일봉 연노랑 상승선 이탈 매도 · 손절 1.5ATR
 #   25년 3종목: 1회 +1.26R (135회), 세 시대 모두 플러스
 TL_HOUR_LINES, TL_HOUR_STOP_ATR = (10, 30, 60), 4.0
-TL_HOUR_RULE = "1시간봉: 고점 3번+ 닿은 노란 하락선 위로 종가 마감 + 일봉 큰 흐름 상승(50일선>200일선) → 다음 봉 시가 매수 · 사다리 10→30→60선 매도 · 비상 손절 4 ATR"
+TL_HOUR_ALIGN = (5, 25, 75)          # 1시간봉 이동평균 정배열 조건
+TL_HOUR_RULE = "1시간봉: 고점 3번+ 닿은 노란 하락선 위로 종가 마감 + 일봉 큰 흐름 상승(50일선>200일선) + 1시간봉 정배열(5>25>75선) → 다음 봉 시가 매수 · 사다리 10→30→60선 매도 · 비상 손절 4 ATR"
 TL_DAY_RULE = "일봉: 고점 2번+ 닿은 일봉 노란 하락선 위로 종가 마감 + 큰 흐름 상승 → 다음 날 시가 매수 · 일봉 연노랑 상승선 아래로 마감하면 매도 · 손절 1.5 ATR"
 
 
@@ -1141,8 +1143,10 @@ def run_tl_hour(df: pd.DataFrame, spec: dict, d1: pd.DataFrame | None) -> dict[s
     dv, dt, da, _ = major_down_line(h, c, atr)
     up = regime_on_hours(d1, d["ts_utc"].to_numpy())
     pc = np.r_[np.nan, c[:-1]]
+    ma_a = [d["close"].rolling(w, min_periods=w).mean().to_numpy() for w in TL_HOUR_ALIGN]
     with np.errstate(invalid="ignore"):
-        buy = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3) & up).astype(float)).astype(bool)
+        aligned = np.nan_to_num(((ma_a[0] > ma_a[1]) & (ma_a[1] > ma_a[2])).astype(float)).astype(bool)
+        buy = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3) & up).astype(float)).astype(bool) & aligned
     cs = d["close"]
     lines = [cs.rolling(w, min_periods=w).mean().to_numpy() for w in TL_HOUR_LINES]
     dec = spec["decimals"]
@@ -1170,7 +1174,7 @@ def run_tl_hour(df: pd.DataFrame, spec: dict, d1: pd.DataFrame | None) -> dict[s
     def buy_text(i):
         a = da[i]
         return (f"⭐ 상급 돌파: 노란 하락선({dv[i]:,.{dec}f} · {bar_txt[a]} 꼭지 {h[a]:,.{dec}f}에서 시작 · 고점 {dt[i]}번 닿음) 위로 종가 마감 + 일봉 큰 흐름 상승 "
-                f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도)", dict(touches=int(dt[i])))
+                f"+ 1시간봉 정배열(5>25>75선) → 다음 봉 시가 매수 (사다리 10→30→60선 매도)", dict(touches=int(dt[i])))
 
     events, trades, pos, pb, ps = _tl_trade_loop(d, spec, "Y_", "추세선1h", buy, exit_fn, TL_HOUR_STOP_ATR, bar_txt, buy_text, near_fn)
     last = len(c) - 1
@@ -1183,7 +1187,7 @@ def run_tl_hour(df: pd.DataFrame, spec: dict, d1: pd.DataFrame | None) -> dict[s
     elif pb is not None:
         state = dict(status="매수 신호", note="다음 봉 시가 매수 예정", ref=round(c[pb], dec))
     else:
-        state = dict(status="없음", regime_up=bool(up[last]), line=round(float(dv[last]), dec) if np.isfinite(dv[last]) else None, touches=int(dt[last]))
+        state = dict(status="없음", regime_up=bool(up[last]), aligned=bool(aligned[last]), line=round(float(dv[last]), dec) if np.isfinite(dv[last]) else None, touches=int(dt[last]))
     return dict(events=events, trades=trades, state=state, buy_ts={e["ts"] for e in events if e["kind"] == "Y_BUY"})
 
 
