@@ -2846,7 +2846,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + coinTlHtml(d.coins);
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + coinTlHtml(d.coins) + stockTlHtml(d.stocks, d.stock_summary);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2877,6 +2877,28 @@ function coinTlHtml(cs) {
   }).join("");
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🪙 <b>코인 노란 선 전략 (1시간봉)</b> — 고점 3번+ 닿은 노란 하락선 종가 돌파 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (수수료 한쪽 0.1% 반영)</div>
     <table class="data-table"><thead><tr><th>코인</th><th>지금</th><th>최근 신호</th><th>운영 시작 뒤</th><th>최근 기록</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function stockTlHtml(ss, sum) {
+  if (!ss || !ss.length) return "";
+  const ok = ss.filter((x) => !x.error);
+  const pct = (v) => `<b class="${v >= 0 ? "pos" : "neg"}">${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%</b>`;
+  const active = ok.filter((x) => x.state && x.state.status !== "없음").map((x) => {
+    const s = x.state;
+    const st = s.status === "보유" ? `💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · 매도선 ${escHtml(s.stage)} ${s.line != null ? Number(s.line).toLocaleString() : "-"} · ${pct(s.pnl_pct)}` : "🟢 매수 신호 — 다음 봉 시가";
+    return `<tr><td>${x.icon} ${escHtml(x.name)}</td><td>${st}</td></tr>`;
+  }).join("");
+  const near = ok.filter((x) => x.state && x.state.status === "없음" && x.state.line != null && x.state.dist_pct > -3 && x.state.dist_pct <= 0 && x.state.touches >= 3)
+    .map((x) => `${x.icon} ${escHtml(x.name)} (선까지 ${Math.abs(x.state.dist_pct)}%${x.state.regime_up ? "" : " · 큰 흐름 하락"}${x.state.aligned ? "" : " · 정배열 아님"})`).join(" · ");
+  const evs = ok.flatMap((x) => (x.recent_events || []).map((e) => ({ ...e, nm: `${x.icon} ${x.name}` }))).sort((a, b) => b.ts - a.ts).slice(0, 8)
+    .map((e) => `<tr><td>${escHtml(e.nm)}</td><td class="muted">${escHtml(e.bar_kst)}</td><td>${escHtml(e.kind)}</td><td class="num">${Number(e.price).toLocaleString()}</td></tr>`).join("");
+  const bt = (sum && sum.bt) || {};
+  const btTxt = ["US", "KR"].map((m) => bt[m] ? `${m === "US" ? "🇺🇸 미국" : "🇰🇷 코스피"} ${bt[m].n}회 · 이김 ${bt[m].win} · 1회 평균 ${pct(bt[m].n ? bt[m].ret_sum / bt[m].n : 0)}` : "").join(" / ");
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📈📐 <b>주식 노란 선 전략 (1시간봉 · 미국 29 · 코스피 29)</b> — 고점 3번+ 닿은 노란 하락선 돌파 + 일봉 큰 흐름 상승 + 정배열(5>25>75) 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (참고 알림)</div>
+    <div class="muted">운영 시작(${escHtml((sum && sum.since) || "")}) 뒤 ${sum ? sum.n : 0}건 · 이김 ${sum ? sum.win : 0} · 합 ${pct(sum ? sum.ret_sum : 0)} &nbsp;|&nbsp; 지난 1년 기록: ${btTxt}${ok.length < ss.length ? ` · 시세 실패 ${ss.length - ok.length}종목` : ""}</div>
+    ${active ? `<table class="data-table"><thead><tr><th>종목</th><th>지금</th></tr></thead><tbody>${active}</tbody></table>` : `<div class="muted">지금 보유·매수 신호 종목 없음 (조건이 까다로워 1주일에 1~2번 정도)</div>`}
+    ${near ? `<div class="muted">노란 선 바로 아래(3% 안, 3번+ 닿음): ${near}</div>` : ""}
+    ${evs ? `<table class="data-table"><thead><tr><th>최근 신호</th><th>봉</th><th>종류</th><th>가격</th></tr></thead><tbody>${evs}</tbody></table>` : ""}</div>`;
 }
 
 function futPaperHtml(pp, label = "", sgn = 1) {

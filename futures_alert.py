@@ -66,8 +66,10 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "Z_SELL_NEAR": "📐🟧 일봉 추세선 돌파 매도 임박",
              "C_BUY": "🪙📐🟢 코인 노란 선 돌파 매수", "C_SELL": "🪙🔴 코인 노란 선 전략 매도", "C_STOP": "🪙⛔ 코인 노란 선 전략 손절",
              "C_SELL_NEAR": "🪙🟧 코인 노란 선 전략 매도 임박",
+             "K_BUY": "📈📐🟢 주식 노란 선 돌파 매수 (1시간봉)", "K_SELL": "📈🔴 주식 노란 선 전략 매도", "K_STOP": "📈⛔ 주식 노란 선 전략 손절",
+             "K_SELL_NEAR": "📈🟧 주식 노란 선 전략 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl"}
 
 
 def tg(method: str, token: str, **params):
@@ -244,6 +246,9 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
         txt += "\n   🎯 눌림 반등 전략 (나스닥 · 상승장 속 급한 눌림에서 사서 5일선 회복에 팖 · 25년 승률 71% · 추세 전략과 따로 움직여 서로 보완) — 가상 매매 기록 중"
     if e["kind"].startswith("C_"):
         txt += "\n   🪙 코인 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 · 사다리 매도 · 2023~2026 시험 1회 +0.7R, 해마다 플러스 · 최근 두 달은 하락장이라 부진)"
+    if e["kind"].startswith("K_"):
+        txt += ("\n   📈📐 주식 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 + 일봉 큰 흐름 상승 + 정배열 5>25>75 · 사다리 매도 · "
+                "최근 2년 시험 1회 미국 +2.2% · 코스피 +3.4%, 승률 40% 안팎) — 참고 알림 · 운영 기록 중")
     if e["kind"].startswith("Y_"):
         txt += "\n   📐 추세선 돌파 전략 (1시간봉 · 고점 3번+ 닿은 노란 선 + 일봉 큰 흐름 상승 · 2년 시험 1회 +1.24R, 승률 43% · 표본 70회) — 가상 매매 기록 중"
     if e["kind"].startswith("Z_"):
@@ -367,6 +372,40 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"코인: {exc}")
 
+    # 📈📐 주식 노란 선 전략 (미국 29 · 코스피 29, 야후 1시간봉) — 실패해도 선물·코인 알림은 그대로
+    stocks = []
+    try:
+        from futures_engine import stock_tl_engine
+        stock_since = int(state.setdefault("stock_since", now_ts))
+        for ss in stock_tl_engine.scan():
+            evs, trs = ss.pop("_events", []), ss.pop("_trades", [])
+            stocks.append(ss)
+            if ss.get("error"):
+                continue
+            key = ss["symbol"] + "|stocktl"
+            if first_run or key not in last_ts:
+                last_ts[key] = max([e["ts"] for e in evs] + [0])
+            else:
+                new_events += [(ss, e) for e in evs if e["ts"] > int(last_ts[key])]
+            lt = [t for t in trs if t["entry_ts"] >= stock_since]
+            ss["live"] = dict(n=len(lt), win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
+                              trades=[dict(entry_kst=datetime.fromtimestamp(t["entry_ts"], KST).strftime("%m-%d %H:%M"),
+                                           exit_kst=datetime.fromtimestamp(t["exit_ts"], KST).strftime("%m-%d %H:%M"), ret_pct=round(t["ret_pct"], 2)) for t in lt[-5:][::-1]])
+        bad = [x["name"] for x in stocks if x.get("error")]
+        if len(bad) > 10:
+            errors.append(f"주식 노란 선: {len(bad)}종목 시세 실패")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"주식 노란 선: {exc}")
+    stock_summary = None
+    if stocks:
+        lv = [x["live"] for x in stocks if x.get("live")]
+        stock_summary = dict(since=datetime.fromtimestamp(int(state.get("stock_since", now_ts)), KST).strftime("%Y-%m-%d %H:%M"),
+                             n=sum(x["n"] for x in lv), win=sum(x["win"] for x in lv), ret_sum=round(sum(x["ret_sum"] for x in lv), 2),
+                             bt={m: dict(n=sum(x["backtest"]["n"] for x in stocks if x.get("market") == m and x.get("backtest")),
+                                         win=sum(x["backtest"]["win"] for x in stocks if x.get("market") == m and x.get("backtest")),
+                                         ret_sum=round(sum(x["backtest"]["ret_sum"] for x in stocks if x.get("market") == m and x.get("backtest")), 1))
+                                 for m in ("US", "KR")})
+
     # 가상 매매: 체결 시각(알림 + 10분)이 지난 건을 1분봉으로 확정
     spec_by_code = {f["code"]: f for f in FUTURES}
     paper_msgs = [m for key in paper.BOOKS for m in paper.resolve(state, store, spec_by_code, now_ts, key)]
@@ -486,6 +525,7 @@ def main() -> int:
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
                   paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins,
+                  stocks=stocks, stock_summary=stock_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",
