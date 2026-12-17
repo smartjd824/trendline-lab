@@ -6,6 +6,8 @@
 근거 (research_stock_combo_wide, 최근 2년 1시간봉): 미국 29종목 97회 승률 42% 1회 +1.26R(+2.2%) · 코스피 29종목 109회 승률 40% +1.82R(+3.4%)
       앞·뒤 절반, 처음 시험에 없던 종목만 따로 봐도 플러스 · 코스닥·코인은 정배열이 오히려 나빠 넣지 않음
 비용: 미국 한쪽 0.1% · 한국 0.25% (사이트 매매 비용)
+⭐ 초기 돌파: 신호 순간 아직 5>40>60 정배열 전(40선이 60선 위로 자리 잡기 전) — research_stock_star (59종목 2년 210번):
+   ⭐ 47번 승률 60% · 1회 +5.7% vs 이미 정배열 163번 36% · +1.7% (앞·뒤 1년 · 한국·미국 모두 ⭐가 2~4배) · 매매 규칙은 같고 표시만
 """
 
 from __future__ import annotations
@@ -69,6 +71,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
     dv, dt, da, _ = major_down_line(h, c, atr)
     cs = pd.Series(c)
     al_m = [cs.rolling(w).mean().to_numpy() for w in ALIGN]
+    m40, m60 = cs.rolling(40).mean().to_numpy(), cs.rolling(60).mean().to_numpy()
     lines = [cs.rolling(w).mean().to_numpy() for w in LADDER]
     dc = pd.Series(ddf["Close"].to_numpy(float), index=ddf.index.tz_localize(None).normalize() if ddf.index.tz is not None else ddf.index.normalize())
     regd = (dc.rolling(50).mean() > dc.rolling(200).mean()).shift(1)
@@ -77,27 +80,29 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
     with np.errstate(invalid="ignore"):
         aligned = np.nan_to_num(((al_m[0] > al_m[1]) & (al_m[1] > al_m[2])).astype(float)).astype(bool)
         brk = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3)).astype(float)).astype(bool)
+        mid_aligned = np.nan_to_num(((al_m[0] > m40) & (m40 > m60)).astype(float)).astype(bool)      # 5>40>60 정배열 (⭐ 아님)
     buy = brk & reg & aligned
     kst = pd.to_datetime(ts + KST_OFFSET, unit="s").strftime("%m-%d %H:%M").tolist()
     dec = 2 if mkt == "US" else 0
     cost = COST[mkt]
     events, trades = [], []
 
-    def ev(i, kind, text, price):
-        events.append(dict(ts=int(ts[i]), bar_kst=kst[i], kind="K_" + kind, text=text, price=round(float(price), dec), strategy="주식추세선"))
+    def ev(i, kind, text, price, **kw):
+        events.append(dict(ts=int(ts[i]), bar_kst=kst[i], kind="K_" + kind, text=text, price=round(float(price), dec), strategy="주식추세선", **kw))
 
     pos, pend_buy, pend_sell, was_near = None, None, False, False
     for i in range(500, len(c)):
         if pos is None:
             if pend_buy is not None:
                 a = atr[pend_buy]
-                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0)
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0, star=not bool(mid_aligned[pend_buy]))
                 pend_buy, was_near = None, False
             elif buy[i] and np.isfinite(atr[i]):
                 pend_buy = i
                 a_ = da[i]
-                ev(i, "BUY", f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
-                             f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i])
+                star = not bool(mid_aligned[i])
+                ev(i, "BUY", ("⭐ 초기 돌파 · " if star else "") + f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
+                             f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i], star=star)
             continue
         p = pos
         if pend_sell:
@@ -123,7 +128,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
                 was_near = bool(nr)
         if "exit" in p:
             trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"], exit=p["exit"],
-                               ret_pct=(p["exit"] / p["entry"] - 1 - 2 * cost) * 100))
+                               ret_pct=(p["exit"] / p["entry"] - 1 - 2 * cost) * 100, star=p["star"]))
             pos = None
     last = len(c) - 1
     price = float(hdf["Close"].iat[-1])
@@ -131,7 +136,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         ln = lines[pos["stage"]][last]
         state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=kst[pos["ei"]], stop=round(pos["stop"], dec),
                      stage=f"{LADDER[pos['stage']]}선", line=round(float(ln), dec) if np.isfinite(ln) else None,
-                     pnl_pct=round((price / pos["entry"] - 1) * 100, 2), pending=pend_sell)
+                     pnl_pct=round((price / pos["entry"] - 1) * 100, 2), pending=pend_sell, star=pos["star"])
     elif pend_buy is not None:
         state = dict(status="매수 신호", note="다음 봉 시가 매수 예정", ref=round(c[pend_buy], dec))
     else:
@@ -139,7 +144,9 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
                      line=round(float(dv[last]), dec) if np.isfinite(dv[last]) else None,
                      dist_pct=round((c[last] / dv[last] - 1) * 100, 2) if np.isfinite(dv[last]) else None)
     rr = np.array([t["ret_pct"] for t in trades])
+    rs = np.array([t["ret_pct"] for t in trades if t["star"]])
     bt = dict(n=len(rr), win=int((rr > 0).sum()), ret_sum=round(float(rr.sum()), 1),
+              star_n=len(rs), star_win=int((rs > 0).sum()), star_ret_sum=round(float(rs.sum()), 1),
               since=pd.to_datetime(ts[500] + KST_OFFSET, unit="s").strftime("%Y-%m-%d") if len(ts) > 500 else None)
     return dict(symbol=sym, code=sym.replace(".KS", ""), name=name, market=mkt, icon="🇺🇸" if mkt == "US" else "🇰🇷", micro="주식",
                 price=round(price, dec), time_kst=kst[last] if len(kst) else "", state=state, backtest=bt,
