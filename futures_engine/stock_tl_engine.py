@@ -8,6 +8,8 @@
 비용: 미국 한쪽 0.1% · 한국 0.25% (사이트 매매 비용)
 ⭐ 초기 돌파: 신호 순간 아직 5>40>60 정배열 전(40선이 60선 위로 자리 잡기 전) — research_stock_star (59종목 2년 210번):
    ⭐ 47번 승률 60% · 1회 +5.7% vs 이미 정배열 163번 36% · +1.7% (앞·뒤 1년 · 한국·미국 모두 ⭐가 2~4배) · 매매 규칙은 같고 표시만
+⭐⭐ ⭐ + RSI(14) 상승 다이버전스(신호 전 24봉 안) — research_rsi_div · research_stock_star_div:
+   10번 승률 80% · 1회 +12.8% (앞 +8.1 · 뒤 +15.9 · 미국 +8.7 · 한국 +18.9) · 다이버전스만(⭐ 아님)은 +1.1%로 효과 없어 따로 표시 안 함
 """
 
 from __future__ import annotations
@@ -37,6 +39,29 @@ STOP_ATR = 4.0
 COST = {"US": 0.001, "KR": 0.0025}
 RULE = ("1시간봉: 고점 3번+ 닿은 노란 하락선 위로 종가 마감 + 일봉 큰 흐름 상승(50>200) + 1시간봉 정배열(5>25>75) → 다음 봉 시가 매수 · "
         "사다리 10→30→60선 매도 · 비상 손절 4 ATR (최근 2년 시험: 미국 1회 +2.2% · 코스피 +3.4%, 승률 40% 안팎)")
+
+
+def _rsi(c: np.ndarray, n: int = 14) -> np.ndarray:
+    d = pd.Series(c).diff()
+    g = d.clip(lower=0).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    l_ = (-d).clip(lower=0).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    return (100 - 100 / (1 + g / l_.replace(0, np.nan))).fillna(100).to_numpy()
+
+
+def bull_divergence(l: np.ndarray, c: np.ndarray, K: int = 3, lo: int = 5, hi: int = 60) -> np.ndarray:
+    """RSI 상승 다이버전스: 가격 저점이 직전 저점(5~60봉 전)보다 낮은데 RSI 저점은 높음 — 바닥 오른쪽 K봉 지나 확인된 봉에 표시."""
+    r = _rsi(c)
+    n = len(c)
+    out = np.zeros(n, bool)
+    lmin = pd.Series(l).rolling(2 * K + 1, center=True).min().to_numpy()
+    prev = None
+    for j in np.flatnonzero(l == lmin):
+        if j + K >= n or not np.isfinite(r[j]):
+            continue
+        if prev is not None and lo <= j - prev <= hi and np.isfinite(r[prev]) and l[j] < l[prev] and r[j] > r[prev]:
+            out[j + K] = True
+        prev = j
+    return out
 
 
 def _flat(df: pd.DataFrame, sym: str) -> pd.DataFrame:
@@ -82,6 +107,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         brk = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3)).astype(float)).astype(bool)
         mid_aligned = np.nan_to_num(((al_m[0] > m40) & (m40 > m60)).astype(float)).astype(bool)      # 5>40>60 정배열 (⭐ 아님)
     buy = brk & reg & aligned
+    div24 = pd.Series(bull_divergence(l, c).astype(float)).rolling(25, min_periods=1).max().to_numpy() > 0
     kst = pd.to_datetime(ts + KST_OFFSET, unit="s").strftime("%m-%d %H:%M").tolist()
     dec = 2 if mkt == "US" else 0
     cost = COST[mkt]
@@ -95,14 +121,16 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         if pos is None:
             if pend_buy is not None:
                 a = atr[pend_buy]
-                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0, star=not bool(mid_aligned[pend_buy]))
+                st1 = not bool(mid_aligned[pend_buy])
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0, star=st1, star2=st1 and bool(div24[pend_buy]))
                 pend_buy, was_near = None, False
             elif buy[i] and np.isfinite(atr[i]):
                 pend_buy = i
                 a_ = da[i]
                 star = not bool(mid_aligned[i])
-                ev(i, "BUY", ("⭐ 초기 돌파 · " if star else "") + f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
-                             f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i], star=star)
+                star2 = star and bool(div24[i])
+                ev(i, "BUY", ("⭐⭐ 초기 돌파 + RSI 상승 다이버전스 · " if star2 else "⭐ 초기 돌파 · " if star else "") + f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
+                             f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i], star=star, star2=star2)
             continue
         p = pos
         if pend_sell:
@@ -128,7 +156,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
                 was_near = bool(nr)
         if "exit" in p:
             trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"], exit=p["exit"],
-                               ret_pct=(p["exit"] / p["entry"] - 1 - 2 * cost) * 100, star=p["star"]))
+                               ret_pct=(p["exit"] / p["entry"] - 1 - 2 * cost) * 100, star=p["star"], star2=p["star2"]))
             pos = None
     last = len(c) - 1
     price = float(hdf["Close"].iat[-1])
@@ -136,7 +164,7 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         ln = lines[pos["stage"]][last]
         state = dict(status="보유", entry=round(pos["entry"], dec), entry_kst=kst[pos["ei"]], stop=round(pos["stop"], dec),
                      stage=f"{LADDER[pos['stage']]}선", line=round(float(ln), dec) if np.isfinite(ln) else None,
-                     pnl_pct=round((price / pos["entry"] - 1) * 100, 2), pending=pend_sell, star=pos["star"])
+                     pnl_pct=round((price / pos["entry"] - 1) * 100, 2), pending=pend_sell, star=pos["star"], star2=pos["star2"])
     elif pend_buy is not None:
         state = dict(status="매수 신호", note="다음 봉 시가 매수 예정", ref=round(c[pend_buy], dec))
     else:
@@ -145,8 +173,10 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
                      dist_pct=round((c[last] / dv[last] - 1) * 100, 2) if np.isfinite(dv[last]) else None)
     rr = np.array([t["ret_pct"] for t in trades])
     rs = np.array([t["ret_pct"] for t in trades if t["star"]])
+    rs2 = np.array([t["ret_pct"] for t in trades if t["star2"]])
     bt = dict(n=len(rr), win=int((rr > 0).sum()), ret_sum=round(float(rr.sum()), 1),
               star_n=len(rs), star_win=int((rs > 0).sum()), star_ret_sum=round(float(rs.sum()), 1),
+              star2_n=len(rs2), star2_win=int((rs2 > 0).sum()), star2_ret_sum=round(float(rs2.sum()), 1),
               since=pd.to_datetime(ts[500] + KST_OFFSET, unit="s").strftime("%Y-%m-%d") if len(ts) > 500 else None)
     return dict(symbol=sym, code=sym.replace(".KS", ""), name=name, market=mkt, icon="🇺🇸" if mkt == "US" else "🇰🇷", micro="주식",
                 price=round(price, dec), time_kst=kst[last] if len(kst) else "", state=state, backtest=bt,

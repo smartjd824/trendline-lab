@@ -2886,15 +2886,17 @@ function stockTlHtml(ss, sum) {
   const active = ok.filter((x) => x.state && x.state.status !== "없음").map((x) => {
     const s = x.state;
     const st = s.status === "보유" ? `💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · 매도선 ${escHtml(s.stage)} ${s.line != null ? Number(s.line).toLocaleString() : "-"} · ${pct(s.pnl_pct)}` : "🟢 매수 신호 — 다음 봉 시가";
-    return `<tr><td>${s.star ? "⭐ " : ""}${x.icon} ${escHtml(x.name)}</td><td>${st}</td></tr>`;
+    return `<tr><td>${s.star2 ? "⭐⭐ " : s.star ? "⭐ " : ""}${x.icon} ${escHtml(x.name)}</td><td>${st}</td></tr>`;
   }).join("");
   const near = ok.filter((x) => x.state && x.state.status === "없음" && x.state.line != null && x.state.dist_pct > -3 && x.state.dist_pct <= 0 && x.state.touches >= 3)
     .map((x) => `${x.icon} ${escHtml(x.name)} (선까지 ${Math.abs(x.state.dist_pct)}%${x.state.regime_up ? "" : " · 큰 흐름 하락"}${x.state.aligned ? "" : " · 정배열 아님"})`).join(" · ");
   const evs = ok.flatMap((x) => (x.recent_events || []).map((e) => ({ ...e, nm: `${x.icon} ${x.name}` }))).sort((a, b) => b.ts - a.ts).slice(0, 8)
-    .map((e) => `<tr><td>${e.star ? "⭐ " : ""}${escHtml(e.nm)}</td><td class="muted">${escHtml(e.bar_kst)}</td><td>${escHtml(e.kind)}</td><td class="num">${Number(e.price).toLocaleString()}</td></tr>`).join("");
+    .map((e) => `<tr><td>${e.star2 ? "⭐⭐ " : e.star ? "⭐ " : ""}${escHtml(e.nm)}</td><td class="muted">${escHtml(e.bar_kst)}</td><td>${escHtml(e.kind)}</td><td class="num">${Number(e.price).toLocaleString()}</td></tr>`).join("");
   const bt = (sum && sum.bt) || {};
   const bs = (sum && sum.bt_star) || null;
-  const starTxt = bs && bs.n ? ` · ⭐ 초기 돌파 ${bs.n}회 · 이김 ${bs.win} · 1회 평균 ${pct(bs.ret_sum / bs.n)}` : "";
+  const bs2 = (sum && sum.bt_star2) || null;
+  const starTxt = (bs && bs.n ? ` · ⭐ 초기 돌파 ${bs.n}회 · 이김 ${bs.win} · 1회 평균 ${pct(bs.ret_sum / bs.n)}` : "") +
+    (bs2 && bs2.n ? ` · ⭐⭐ +RSI 다이버전스 ${bs2.n}회 · 이김 ${bs2.win} · 1회 평균 ${pct(bs2.ret_sum / bs2.n)}` : "");
   const liveStar = sum && sum.star_n ? ` (⭐ ${sum.star_n}건 · 합 ${pct(sum.star_ret_sum)})` : "";
   const btTxt = ["US", "KR"].map((m) => bt[m] ? `${m === "US" ? "🇺🇸 미국" : "🇰🇷 코스피"} ${bt[m].n}회 · 이김 ${bt[m].win} · 1회 평균 ${pct(bt[m].n ? bt[m].ret_sum / bt[m].n : 0)}` : "").join(" / ");
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📈📐 <b>주식 노란 선 전략 (1시간봉 · 미국 29 · 코스피 29 + KODEX 200)</b> — 고점 3번+ 닿은 노란 하락선 돌파 + 일봉 큰 흐름 상승 + 정배열(5>25>75) 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (참고 알림)</div>

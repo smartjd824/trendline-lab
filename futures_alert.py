@@ -255,7 +255,10 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     if e["kind"].startswith("K_"):
         txt += ("\n   📈📐 주식 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 + 일봉 큰 흐름 상승 + 정배열 5>25>75 · 사다리 매도 · "
                 "최근 2년 시험 1회 미국 +2.2% · 코스피 +3.4%, 승률 40% 안팎) — 참고 알림 · 운영 기록 중")
-        if e.get("star"):
+        if e.get("star2"):
+            txt += ("\n   ⭐⭐ <b>초기 돌파 + RSI 상승 다이버전스</b> (바닥에서 파는 힘이 빠진 뒤 막 돌아서는 자리) · 2년 시험: 10번 승률 80%·1회 +12.8% "
+                    "(앞·뒤 1년, 미국·한국 모두 가장 좋음 · 표본 작음)")
+        elif e.get("star"):
             txt += ("\n   ⭐ <b>초기 돌파</b> (아직 5>40>60 정배열 전 — 중기 추세가 막 시작) · 2년 시험: ⭐ 승률 60%·1회 +5.7% "
                     "vs 이미 정배열인 돌파 36%·+1.7% → 더 믿을 만한 신호")
     if e["kind"].startswith("Y_"):
@@ -422,8 +425,10 @@ def main() -> int:
                 new_events += [(ss, e) for e in evs if e["ts"] > int(last_ts[key])]
             lt = [t for t in trs if t["entry_ts"] >= stock_since]
             ls_ = [t for t in lt if t.get("star")]
+            ls2 = [t for t in lt if t.get("star2")]
             ss["live"] = dict(n=len(lt), win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
                               star_n=len(ls_), star_win=sum(1 for t in ls_ if t["ret_pct"] > 0), star_ret_sum=round(sum(t["ret_pct"] for t in ls_), 2),
+                              star2_n=len(ls2), star2_win=sum(1 for t in ls2 if t["ret_pct"] > 0), star2_ret_sum=round(sum(t["ret_pct"] for t in ls2), 2),
                               trades=[dict(entry_kst=datetime.fromtimestamp(t["entry_ts"], KST).strftime("%m-%d %H:%M"),
                                            exit_kst=datetime.fromtimestamp(t["exit_ts"], KST).strftime("%m-%d %H:%M"), ret_pct=round(t["ret_pct"], 2)) for t in lt[-5:][::-1]])
         bad = [x["name"] for x in stocks if x.get("error")]
@@ -438,6 +443,9 @@ def main() -> int:
                              n=sum(x["n"] for x in lv), win=sum(x["win"] for x in lv), ret_sum=round(sum(x["ret_sum"] for x in lv), 2),
                              star_n=sum(x.get("star_n", 0) for x in lv), star_win=sum(x.get("star_win", 0) for x in lv),
                              star_ret_sum=round(sum(x.get("star_ret_sum", 0) for x in lv), 2),
+                             star2_n=sum(x.get("star2_n", 0) for x in lv), star2_ret_sum=round(sum(x.get("star2_ret_sum", 0) for x in lv), 2),
+                             bt_star2=dict(n=sum((x.get("backtest") or {}).get("star2_n", 0) for x in stocks), win=sum((x.get("backtest") or {}).get("star2_win", 0) for x in stocks),
+                                           ret_sum=round(sum((x.get("backtest") or {}).get("star2_ret_sum", 0) for x in stocks), 1)),
                              bt_star=dict(n=sum((x.get("backtest") or {}).get("star_n", 0) for x in stocks), win=sum((x.get("backtest") or {}).get("star_win", 0) for x in stocks),
                                           ret_sum=round(sum((x.get("backtest") or {}).get("star_ret_sum", 0) for x in stocks), 1)),
                              bt={m: dict(n=sum(x["backtest"]["n"] for x in stocks if x.get("market") == m and x.get("backtest")),
