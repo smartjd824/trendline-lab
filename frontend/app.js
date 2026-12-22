@@ -2867,13 +2867,13 @@ function coinTlHtml(cs, title) {
   const rows = cs.map((c) => {
     if (c.error) return `<tr><td>${c.icon} ${escHtml(c.name)}</td><td colspan="4" class="muted">자료 오류</td></tr>`;
     const s = c.state || {}, lv = c.live || {}, b = c.backtest || {};
-    const st = s.status === "보유" ? `💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · 매도선 ${escHtml(s.stage)} ${s.line != null ? Number(s.line).toLocaleString() : "-"} · <b class="${s.pnl_pct >= 0 ? "pos" : "neg"}">${s.pnl_pct >= 0 ? "+" : ""}${s.pnl_pct}%</b>`
+    const st = s.status === "보유" ? `${s.star ? "⭐ " : ""}💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · 매도선 ${escHtml(s.stage)} ${s.line != null ? Number(s.line).toLocaleString() : "-"} · <b class="${s.pnl_pct >= 0 ? "pos" : "neg"}">${s.pnl_pct >= 0 ? "+" : ""}${s.pnl_pct}%</b>`
       : s.status === "매수 신호" ? `🟢 매수 신호 — 다음 봉 시가` : `관망${s.note ? ` · ${escHtml(s.note)}` : ` · 노란 선 ${s.line != null ? Number(s.line).toLocaleString() : "없음"}${s.line != null ? ` (닿음 ${s.touches}번 · 지금 ${s.dist_pct >= 0 ? "+" : ""}${s.dist_pct}%)` : ""}`}${s.above200 != null ? ` · 200선 ${s.above200 ? "위 ✅" : "아래"} · MACD ${s.macd_ok ? "✅" : "아님"} · BTC ${s.btc_up ? "상승장(사다리)" : "하락장(1/3 이익 실현)"}` : ""}`;
     const ev = (c.recent_events || [])[0];
     return `<tr><td>${c.icon} ${escHtml(c.name)}<div class="muted">${Number(c.price).toLocaleString()}</div></td><td>${st}</td>
-      <td class="muted">${ev ? `${escHtml(ev.bar_kst)} ${escHtml(ev.kind)}` : "-"}</td>
+      <td class="muted">${ev ? `${ev.star ? "⭐ " : ""}${escHtml(ev.bar_kst)} ${escHtml(ev.kind)}` : "-"}</td>
       <td class="num">${lv.n || 0}건 · <b class="${(lv.ret_sum || 0) >= 0 ? "pos" : "neg"}">${(lv.ret_sum || 0) >= 0 ? "+" : ""}${lv.ret_sum || 0}%</b></td>
-      <td class="muted">최근 ${b.since || ""}~ ${b.n || 0}회 · 합 ${b.ret_sum >= 0 ? "+" : ""}${b.ret_sum ?? 0}%</td></tr>`;
+      <td class="muted">최근 ${b.since || ""}~ ${b.n || 0}회 · 합 ${b.ret_sum >= 0 ? "+" : ""}${b.ret_sum ?? 0}%${b.star_n ? ` (⭐ ${b.star_n}회 · 합 ${b.star_ret_sum >= 0 ? "+" : ""}${b.star_ret_sum}%)` : ""}</td></tr>`;
   }).join("");
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">${title || `🪙 <b>코인 노란 선 전략 (체인링크 · 1시간봉)</b> — 노란 선(3번+) 돌파 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 10일 (수수료 한쪽 0.1% 반영)`}</div>
     <table class="data-table"><thead><tr><th>코인</th><th>지금</th><th>최근 신호</th><th>운영 시작 뒤</th><th>최근 기록</th></tr></thead><tbody>${rows}</tbody></table></div>`;
