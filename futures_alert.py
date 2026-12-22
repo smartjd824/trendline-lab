@@ -18,6 +18,7 @@ import argparse
 import html
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -71,6 +72,7 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "K_BUY": "📈📐🟢 주식 노란 선 돌파 매수 (1시간봉)", "K_SELL": "📈🔴 주식 노란 선 전략 매도", "K_STOP": "📈⛔ 주식 노란 선 전략 손절",
              "K_SELL_NEAR": "📈🟧 주식 노란 선 전략 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
+RECENT_SEC = 3 * 86400    # 주식·코인: 최근 3일 안 신호만 새 신호로 (시세 받는 기간이 바뀌어 옛 신호가 새로 잡히는 것 막기)
 STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma"}
 
 
@@ -92,6 +94,11 @@ def send(token: str, chat: str, text, dry: bool) -> bool:
         return True
     extra = {"reply_markup": {"inline_keyboard": buttons}} if buttons else {}
     res = tg("sendMessage", token, chat_id=chat, text=text, parse_mode="HTML", disable_web_page_preview=True, **extra)
+    if not res.get("ok") and "parse entities" in str(res.get("description", "")):
+        # 문구 속 꺾쇠(<) 등으로 HTML 해석이 실패하면 서식을 빼고 글자만 다시 보냄 (알림이 통째로 막히지 않게)
+        print("텔레그램 서식 실패 → 글자만 다시 보냄:", res.get("description"))
+        plain = html.unescape(re.sub(r"</?(b|i|u|s|code|pre|a)( [^>]*)?>", "", text))
+        res = tg("sendMessage", token, chat_id=chat, text=plain, disable_web_page_preview=True, **extra)
     if not res.get("ok"):
         print("텔레그램 실패:", res.get("description"))
     return bool(res.get("ok"))
@@ -274,7 +281,7 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
     rg = s.get("regime") or {}
     is_buyish = e["kind"].endswith(("BUY", "BUY_NEAR", "ADD")) or e["kind"] == "M_UP"
     if is_buyish and rg.get("up") is False:
-        txt += (f"\n   ⚠️ <b>큰 흐름 하락</b> (일봉 50일선 < 200일선, {rg.get('since')}부터) — 25년 시험: 하락 흐름에선 쉬는 편이 낙폭을 크게 줄임 → 신규 매수는 쉬거나 작게")
+        txt += (f"\n   ⚠️ <b>큰 흐름 하락</b> (일봉 50일선 &lt; 200일선, {rg.get('since')}부터) — 25년 시험: 하락 흐름에선 쉬는 편이 낙폭을 크게 줄임 → 신규 매수는 쉬거나 작게")
     elif is_buyish and rg.get("up"):
         txt += f"\n   📈 큰 흐름 상승 ✅ (일봉 50일선 > 200일선)"
     if e["kind"] in ("BUY", "BUY_NEAR"):
@@ -377,7 +384,7 @@ def main() -> int:
             if first_run or key not in last_ts:
                 last_ts[key] = max([e["ts"] for e in evs] + [0])
             else:
-                new_events += [(cs, e) for e in evs if e["ts"] > int(last_ts[key])]
+                new_events += [(cs, e) for e in evs if e["ts"] > int(last_ts[key]) and e["ts"] >= now_ts - RECENT_SEC]
             lt = [t for t in trs if t["entry_ts"] >= coin_since]
             cs["live"] = dict(since=datetime.fromtimestamp(coin_since, KST).strftime("%Y-%m-%d %H:%M"), n=len(lt),
                               win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
@@ -401,7 +408,7 @@ def main() -> int:
             if first_run or key not in last_ts:
                 last_ts[key] = max([e["ts"] for e in evs] + [0])
             else:
-                new_events += [(cs, e) for e in evs if e["ts"] > int(last_ts[key])]
+                new_events += [(cs, e) for e in evs if e["ts"] > int(last_ts[key]) and e["ts"] >= now_ts - RECENT_SEC]
             lt = [t for t in trs if t["entry_ts"] >= ma_since]
             cs["live"] = dict(since=datetime.fromtimestamp(ma_since, KST).strftime("%Y-%m-%d %H:%M"), n=len(lt),
                               win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
@@ -424,7 +431,7 @@ def main() -> int:
             if first_run or key not in last_ts:
                 last_ts[key] = max([e["ts"] for e in evs] + [0])
             else:
-                new_events += [(ss, e) for e in evs if e["ts"] > int(last_ts[key])]
+                new_events += [(ss, e) for e in evs if e["ts"] > int(last_ts[key]) and e["ts"] >= now_ts - RECENT_SEC]
             lt = [t for t in trs if t["entry_ts"] >= stock_since]
             ls_ = [t for t in lt if t.get("star")]
             ls2 = [t for t in lt if t.get("star2")]
