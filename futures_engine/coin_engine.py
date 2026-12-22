@@ -30,7 +30,7 @@ import pandas as pd
 
 from futures_engine.engine import KST_OFFSET, major_down_line
 
-COINS = [dict(symbol="LINKUSDT", code="LINK", name="체인링크", icon="🔗", decimals=3)]                    # ① 1시간봉 노란 선
+COINS: list[dict] = []   # ① 1시간봉 노란 선 — 2026-12-23 체인링크 알림에서 뺌 (효과 약함: 2019~22 +32% · 2023~26 +41%). 다시 쓰려면 여기에 추가
 MA_COINS = [dict(symbol="BTCUSDT", code="BTC", name="비트코인", icon="₿", decimals=1),                      # ② 4시간봉 정배열
             dict(symbol="XRPUSDT", code="XRP", name="리플", icon="✕", decimals=4)]
 LADDER = (10, 30, 60)

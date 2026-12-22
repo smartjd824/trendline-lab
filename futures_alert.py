@@ -71,6 +71,10 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "G_SELL_NEAR": "📊🟧 코인 정배열 전략 매도 임박", "G_PART": "📊🟡 코인 정배열 1/3 이익 실현 (손절 본전으로)",
              "K_BUY": "📈📐🟢 주식 노란 선 돌파 매수 (1시간봉)", "K_SELL": "📈🔴 주식 노란 선 전략 매도", "K_STOP": "📈⛔ 주식 노란 선 전략 손절",
              "K_SELL_NEAR": "📈🟧 주식 노란 선 전략 매도 임박",
+             "Q_BUY": "🚀🟢 코스닥 강한 돌파 매수 (일봉)", "Q_SELL": "🚀🔴 코스닥 강한 돌파 매도", "Q_STOP": "🚀⛔ 코스닥 강한 돌파 손절",
+             "Q_SELL_NEAR": "🚀🟧 코스닥 강한 돌파 매도 임박",
+             "H_BUY": "🚀🟡 안랩형 매수 (코스닥 · 참고)", "H_CONFIRM": "🚀⭐ 안랩형 — 노란 선도 돌파", "H_SELL": "🚀🔴 안랩형 매도",
+             "H_STOP": "🚀⛔ 안랩형 손절", "H_SELL_NEAR": "🚀🟧 안랩형 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
 # 알림에서 끈 전략 (가상 매매·운영 기록은 계속) — 2026-12-23 정리: 근거 약함·참고용·다른 전략과 겹침
 #   기울기(앞글자 없음) · 🔻 숏(S_) · 📐 주요 노란 선 참고(M_) · 🌊 큰 추세 참고(T_) — 내가 산 전략의 신호는 그대로 보냄
@@ -93,7 +97,7 @@ def is_quiet_buy(e: dict, s: dict) -> bool:
 
 
 RECENT_SEC = 3 * 86400    # 주식·코인: 최근 3일 안 신호만 새 신호로 (시세 받는 기간이 바뀌어 옛 신호가 새로 잡히는 것 막기)
-STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma"}
+STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma", "코스닥돌파": "|kosdaq", "안랩형": "|kosdaq"}
 
 
 def tg(method: str, token: str, **params):
@@ -290,6 +294,12 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
         elif e.get("star"):
             txt += ("\n   ⭐ <b>초기 돌파</b> (아직 5>40>60 정배열 전 — 중기 추세가 막 시작) · 2년 시험: ⭐ 승률 60%·1회 +5.7% "
                     "vs 이미 정배열인 돌파 36%·+1.7% → 더 믿을 만한 신호")
+    if e["kind"].startswith("Q_"):
+        txt += ("\n   🚀 코스닥 강한 돌파 (일봉 · 노란 선 2번+ 돌파 + 큰 흐름 상승 + 거래량 3배 · 사다리 매도 · "
+                "2020~ 코스닥 80종목 1회 +11.8%, 승률 34% · 최근 1년은 약함) — 참고 알림 · 운영 기록 중")
+    if e["kind"].startswith("H_"):
+        txt += ("\n   🚀 안랩형 (코스닥 일봉 · 큰 흐름 상관없이 20일 최고가 + 이평선 모임 + 거래량 3배 + 고가 마감 + 1년 고점 30% 안 · "
+                "2020~ 1년 약 40번 · 승률 34% · 1회 +15.6% · 크게 터질 때가 있지만 3번 중 2번은 손절) — 참고 · 소액")
     if e["kind"].startswith("Y_"):
         txt += "\n   📐 추세선 돌파 전략 (1시간봉 · 고점 3번+ 닿은 노란 선 + 일봉 큰 흐름 상승 · 2년 시험 1회 +1.24R, 승률 43% · 표본 70회) — 가상 매매 기록 중"
     if e["kind"].startswith("Z_"):
@@ -465,6 +475,38 @@ def main() -> int:
             errors.append(f"주식 노란 선: {len(bad)}종목 시세 실패")
     except Exception as exc:  # noqa: BLE001
         errors.append(f"주식 노란 선: {exc}")
+    # 🚀 코스닥 강한 돌파 (일봉 · 사이트 코스닥 + 안랩) — 장 마감 뒤 완성된 일봉만, 실패해도 다른 알림은 그대로
+    kosdaq, kosdaq_summary = [], None
+    try:
+        from futures_engine import kosdaq_engine
+        kq_since = int(state.setdefault("kosdaq_since", now_ts))
+        for ks in kosdaq_engine.scan():
+            evs, trs = ks.pop("_events", []), ks.pop("_trades", [])
+            kosdaq.append(ks)
+            if ks.get("error"):
+                continue
+            key = ks["symbol"] + "|kosdaq"
+            if first_run or key not in last_ts:
+                last_ts[key] = max([e["ts"] for e in evs] + [0])
+            else:
+                new_events += [(ks, e) for e in evs if e["ts"] > int(last_ts[key]) and e["ts"] >= now_ts - RECENT_SEC]
+            lt = [t for t in trs if t["entry_ts"] >= kq_since]
+            la = [t for t in ks.pop("_ahn_trades", []) if t["entry_ts"] >= kq_since]
+            ks["live"] = dict(n=len(lt), win=sum(1 for t in lt if t["ret_pct"] > 0), ret_sum=round(sum(t["ret_pct"] for t in lt), 2),
+                              ahn_n=len(la), ahn_win=sum(1 for t in la if t["ret_pct"] > 0), ahn_ret_sum=round(sum(t["ret_pct"] for t in la), 2))
+        bad = [x["name"] for x in kosdaq if x.get("error")]
+        if len(bad) > 15:
+            errors.append(f"코스닥 강한 돌파: {len(bad)}종목 시세 실패")
+        lv = [x["live"] for x in kosdaq if x.get("live")]
+        kosdaq_summary = dict(since=datetime.fromtimestamp(kq_since, KST).strftime("%Y-%m-%d %H:%M"), n=sum(x["n"] for x in lv),
+                              win=sum(x["win"] for x in lv), ret_sum=round(sum(x["ret_sum"] for x in lv), 2),
+                              ahn_n=sum(x["ahn_n"] for x in lv), ahn_win=sum(x["ahn_win"] for x in lv), ahn_ret_sum=round(sum(x["ahn_ret_sum"] for x in lv), 2),
+                              bt_ahn=dict(n=sum((x.get("backtest") or {}).get("ahn_n", 0) for x in kosdaq), win=sum((x.get("backtest") or {}).get("ahn_win", 0) for x in kosdaq),
+                                          ret_sum=round(sum((x.get("backtest") or {}).get("ahn_ret_sum", 0) for x in kosdaq), 1)),
+                              bt=dict(n=sum((x.get("backtest") or {}).get("n", 0) for x in kosdaq), win=sum((x.get("backtest") or {}).get("win", 0) for x in kosdaq),
+                                      ret_sum=round(sum((x.get("backtest") or {}).get("ret_sum", 0) for x in kosdaq), 1)))
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"코스닥 강한 돌파: {exc}")
     stock_summary = None
     if stocks:
         lv = [x["live"] for x in stocks if x.get("live")]
@@ -608,7 +650,7 @@ def main() -> int:
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
                   paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma,
-                  stocks=stocks, stock_summary=stock_summary,
+                  stocks=stocks, stock_summary=stock_summary, kosdaq=kosdaq, kosdaq_summary=kosdaq_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
                             stop="처음 손절 1.5 × ATR",

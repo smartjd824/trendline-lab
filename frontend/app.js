@@ -2846,7 +2846,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary);
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2903,6 +2903,32 @@ function stockTlHtml(ss, sum) {
     <div class="muted">운영 시작(${escHtml((sum && sum.since) || "")}) 뒤 ${sum ? sum.n : 0}건 · 이김 ${sum ? sum.win : 0} · 합 ${pct(sum ? sum.ret_sum : 0)}${liveStar} &nbsp;|&nbsp; 지난 1년 기록: ${btTxt}${starTxt}${ok.length < ss.length ? ` · 시세 실패 ${ss.length - ok.length}종목` : ""}</div>
     ${active ? `<table class="data-table"><thead><tr><th>종목</th><th>지금</th></tr></thead><tbody>${active}</tbody></table>` : `<div class="muted">지금 보유·매수 신호 종목 없음 (조건이 까다로워 1주일에 1~2번 정도)</div>`}
     ${near ? `<div class="muted">노란 선 바로 아래(3% 안, 3번+ 닿음): ${near}</div>` : ""}
+    ${evs ? `<table class="data-table"><thead><tr><th>최근 신호</th><th>봉</th><th>종류</th><th>가격</th></tr></thead><tbody>${evs}</tbody></table>` : ""}</div>`;
+}
+
+function kosdaqHtml(ks, sum) {
+  if (!ks || !ks.length) return "";
+  const ok = ks.filter((x) => !x.error);
+  const pct = (v) => `<b class="${v >= 0 ? "pos" : "neg"}">${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%</b>`;
+  const active = ok.filter((x) => x.state && x.state.status !== "없음").map((x) => {
+    const s = x.state;
+    const st = s.status === "보유" ? `💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · 매도선 ${escHtml(s.stage)} ${s.line != null ? Number(s.line).toLocaleString() : "-"} · ${pct(s.pnl_pct)}` : "🟢 매수 신호 — 다음 날 시가";
+    return `<tr><td>🚀 ${escHtml(x.name)}</td><td>강한 돌파 · ${st}</td></tr>`;
+  }).join("") + ok.filter((x) => x.ahn_state && x.ahn_state.status !== "없음").map((x) => {
+    const s = x.ahn_state;
+    const st = s.status === "보유" ? `💼 보유 · ${escHtml(s.entry_kst)} ${Number(s.entry).toLocaleString()} · ${pct(s.pnl_pct)}` : "🟡 매수 신호 — 다음 날 시가";
+    return `<tr><td>${s.star ? "⭐ " : ""}🚀 ${escHtml(x.name)}</td><td>안랩형 · ${st}</td></tr>`;
+  }).join("");
+  const near = ok.filter((x) => x.state && x.state.status === "없음" && x.state.line != null && x.state.dist_pct > -3 && x.state.dist_pct <= 0 && x.state.touches >= 2 && x.state.regime_up)
+    .map((x) => `${escHtml(x.name)} (선까지 ${Math.abs(x.state.dist_pct)}%)`).join(" · ");
+  const evs = ok.flatMap((x) => (x.recent_events || []).map((e) => ({ ...e, nm: x.name }))).sort((a, b) => b.ts - a.ts).slice(0, 8)
+    .map((e) => `<tr><td>${e.star ? "⭐ " : ""}🚀 ${escHtml(e.nm)}</td><td class="muted">${escHtml(e.bar_kst)}</td><td>${escHtml(e.kind)}</td><td class="num">${Number(e.price).toLocaleString()}</td></tr>`).join("");
+  const bt = (sum && sum.bt) || {};
+  const ba = (sum && sum.bt_ahn) || {};
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🚀 <b>코스닥 강한 돌파 (일봉 · 코스닥 ${ok.length}종목)</b> — 노란 선(2번+) 돌파 + 큰 흐름 상승(50>200) + 거래량 3배 매수 · 사다리 10→30→60일선 매도 · 비상 손절 4ATR (참고 알림)<br>🚀 <b>안랩형 (참고)</b> — 큰 흐름 상관없이 20일 최고가 + 이평선 모임(4% 안) + 거래량 3배 + 고가 마감 + 1년 고점 30% 안 · 노란 선도 넘으면 ⭐</div>
+    <div class="muted">운영 시작(${escHtml((sum && sum.since) || "")}) 뒤 강한 돌파 ${sum ? sum.n : 0}건 · 합 ${pct(sum ? sum.ret_sum : 0)} · 안랩형 ${sum ? sum.ahn_n || 0 : 0}건 · 합 ${pct(sum ? sum.ahn_ret_sum || 0 : 0)} &nbsp;|&nbsp; 지난 1년: 강한 돌파 ${bt.n || 0}회 · 이김 ${bt.win || 0} · 1회 ${pct(bt.n ? bt.ret_sum / bt.n : 0)} · 안랩형 ${ba.n || 0}회 · 이김 ${ba.win || 0} · 1회 ${pct(ba.n ? ba.ret_sum / ba.n : 0)}${ok.length < ks.length ? ` · 시세 실패 ${ks.length - ok.length}종목` : ""}</div>
+    ${active ? `<table class="data-table"><thead><tr><th>종목</th><th>지금</th></tr></thead><tbody>${active}</tbody></table>` : `<div class="muted">지금 보유·매수 신호 종목 없음</div>`}
+    ${near ? `<div class="muted">노란 선 바로 아래(3% 안 · 큰 흐름 상승): ${near} — 거래량 3배로 넘으면 신호</div>` : ""}
     ${evs ? `<table class="data-table"><thead><tr><th>최근 신호</th><th>봉</th><th>종류</th><th>가격</th></tr></thead><tbody>${evs}</tbody></table>` : ""}</div>`;
 }
 
