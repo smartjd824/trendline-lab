@@ -72,6 +72,26 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
              "K_BUY": "📈📐🟢 주식 노란 선 돌파 매수 (1시간봉)", "K_SELL": "📈🔴 주식 노란 선 전략 매도", "K_STOP": "📈⛔ 주식 노란 선 전략 손절",
              "K_SELL_NEAR": "📈🟧 주식 노란 선 전략 매도 임박",
              "T_NEAR": "🌊 큰 추세 시작 임박 (참고)", "T_START": "🌊🚀 큰 추세 시작 가능 (참고)", "T_END": "🌊🏁 큰 추세 끝 (참고)"}
+# 알림에서 끈 전략 (가상 매매·운영 기록은 계속) — 2026-12-23 정리: 근거 약함·참고용·다른 전략과 겹침
+#   기울기(앞글자 없음) · 🔻 숏(S_) · 📐 주요 노란 선 참고(M_) · 🌊 큰 추세 참고(T_) — 내가 산 전략의 신호는 그대로 보냄
+MUTED_PREFIX = ("S_", "M_", "T_")
+# 큰 흐름 하락(일봉 50일선 < 200일선)이면 매수 알림을 '참고 한 줄'로만 (25년 시험: 하락 흐름에선 쉬는 편이 나음)
+QUIET_BUY_IN_DOWN = ("R_BUY", "R_BUY_NEAR", "B_BUY", "B_BUY_NEAR", "B_ADD", "L_BUY", "L_BUY_NEAR")
+
+
+def is_muted(e: dict, s: dict, positions: dict) -> bool:
+    k = e["kind"]
+    off = k.startswith(MUTED_PREFIX) or not (len(k) > 1 and k[1] == "_")
+    if not off:
+        return False
+    pos = (positions or {}).get(s.get("code"))
+    return not (pos and pos.get("strategy") and strat_of_kind(k) == pos["strategy"])
+
+
+def is_quiet_buy(e: dict, s: dict) -> bool:
+    return e["kind"] in QUIET_BUY_IN_DOWN and (s.get("regime") or {}).get("up") is False
+
+
 RECENT_SEC = 3 * 86400    # 주식·코인: 최근 3일 안 신호만 새 신호로 (시세 받는 기간이 바뀌어 옛 신호가 새로 잡히는 것 막기)
 STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma"}
 
@@ -471,10 +491,13 @@ def main() -> int:
     msgs = []
     for r in replies:
         msgs.append(r)
-    if new_events:
+    alert_events = [(s, e) for s, e in new_events if not is_muted(e, s, positions)]
+    quiet_buys = [(s, e) for s, e in alert_events if is_quiet_buy(e, s)]
+    alert_events = [(s, e) for s, e in alert_events if not is_quiet_buy(e, s)]
+    if alert_events or quiet_buys:
         lines = []
         buttons = []
-        for s, e in new_events:
+        for s, e in alert_events:
             if e["kind"] in paper.BUY_KINDS:
                 sid = strat_of_kind(e["kind"])
                 label = f"✅ 샀어요 · {s['icon']}{s['name']} {STRAT_INFO[sid]['name']} @{e['price']:,}"
@@ -491,6 +514,10 @@ def main() -> int:
                 if pl:
                     ln += "\n   " + pl
             lines.append(ln)
+        if quiet_buys:
+            lines.append("ℹ️ <i>큰 흐름 하락이라 쉬는 매수 신호 (참고 · 가상 매매엔 기록)</i>: " +
+                         " · ".join(f"{s['icon']}{html.escape(s['name'])} {html.escape(STRAT_INFO[strat_of_kind(e['kind'])]['name'])} @{e['price']:,}"
+                                    for s, e in quiet_buys))
         if night["allowed"]:
             body = "⚡ <b>선물 알림</b>\n\n" + "\n\n".join(lines)
             msgs.append((body, buttons) if buttons else body)
