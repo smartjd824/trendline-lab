@@ -468,6 +468,12 @@ def scan_all_assets(
 
         prev_snapshots[sym] = {**prev, "signal": prev_signal}
 
+        try:
+            from backend.strategy_fit import strategy_fit
+            fit = strategy_fit(ind)
+        except Exception:  # noqa: BLE001 — 점수 계산이 실패해도 스캔은 계속
+            fit = dict(score=0, tags=[])
+
         trade_plan = _compute_trade_plan(
             price=cur["price"],
             ma20=cur["ma20"],
@@ -521,6 +527,8 @@ def scan_all_assets(
                 "signal": signal,
                 "reason": reason,
                 "priority": priority,
+                "fit_score": fit["score"],
+                "fit_tags": fit["tags"],
             }
         )
 
