@@ -96,6 +96,8 @@ def is_quiet_buy(e: dict, s: dict) -> bool:
     return e["kind"] in QUIET_BUY_IN_DOWN and (s.get("regime") or {}).get("up") is False
 
 
+# 🚀 코스닥 강한 돌파 · 안랩형 — 2026-12-24 끔: 그 당시 거래대금 상위 300으로 다시 시험하니 효과 없음 (research_kosdaq300 · research_kosdaq_fail)
+KOSDAQ_ALERTS = False
 RECENT_SEC = 3 * 86400    # 주식·코인: 최근 3일 안 신호만 새 신호로 (시세 받는 기간이 바뀌어 옛 신호가 새로 잡히는 것 막기)
 STRAT_SUFFIX = {"사다리": "|ladder", "120회복": "|reclaim", "숏": "|short", "돌파": "|breakout", "큰추세": "|bigtrend", "반전": "|reversal", "반등": "|dip", "주요추세선": "|majortl", "추세선1h": "|tlh", "추세선일봉": "|tld", "코인추세선": "|coin", "주식추세선": "|stocktl", "코인정배열": "|coinma", "코스닥돌파": "|kosdaq", "안랩형": "|kosdaq"}
 
@@ -287,13 +289,13 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
                 "BTC 상승장이면 사다리로 끝까지, 하락장이면 +2 ATR에서 1/3 챙기고 본전 손절 · 안 본 2019~2022 검증: 비트코인 +814%·리플 +224%)")
     if e["kind"].startswith("K_"):
         txt += ("\n   📈📐 주식 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 + 일봉 큰 흐름 상승 + 정배열 5>25>75 · 사다리 매도 · "
-                "최근 2년 시험 1회 미국 +2.2% · 코스피 +3.4%, 승률 40% 안팎) — 참고 알림 · 운영 기록 중")
+                "그 당시 거래대금 상위 150 코스피 2년: 1회 +1.9%, 승률 38% · 미국은 검증 전) — 참고 알림 · 운영 기록 중")
         if e.get("star2"):
-            txt += ("\n   ⭐⭐ <b>초기 돌파 + RSI 상승 다이버전스</b> (바닥에서 파는 힘이 빠진 뒤 막 돌아서는 자리) · 2년 시험: 10번 승률 80%·1회 +12.8% "
-                    "(앞·뒤 1년, 미국·한국 모두 가장 좋음 · 표본 작음)")
+            txt += ("\n   ⭐⭐ <b>강한 돌파 + 시장 좋음</b> (RSI 66↑ · 1년 고점 18% 안 · 60선보다 2.8 ATR 위 + 코스피 20일 +3% 또는 일봉 60선 상승 전환) · "
+                    "코스피 그 당시 상위 150 시험: 1회 +5.8% (나머지 +0.3%)")
         elif e.get("star"):
-            txt += ("\n   ⭐ <b>초기 돌파</b> (아직 5>40>60 정배열 전 — 중기 추세가 막 시작) · 2년 시험: ⭐ 승률 60%·1회 +5.7% "
-                    "vs 이미 정배열인 돌파 36%·+1.7% → 더 믿을 만한 신호")
+            txt += ("\n   ⭐ <b>강한 돌파</b> (RSI 66↑ · 1년 고점 18% 안 · 60선보다 2.8 ATR 위 — 이미 힘이 붙은 종목) · "
+                    "코스피 그 당시 상위 150 시험: 승률 45% · 1회 +4.5% (나머지 +0.3%)")
     if e["kind"].startswith("Q_"):
         txt += ("\n   🚀 코스닥 강한 돌파 (일봉 · 노란 선 2번+ 돌파 + 큰 흐름 상승 + 거래량 3배 · 사다리 매도 · "
                 "2020~ 코스닥 80종목 1회 +11.8%, 승률 34% · 최근 1년은 약함) — 참고 알림 · 운영 기록 중")
@@ -478,6 +480,8 @@ def main() -> int:
     # 🚀 코스닥 강한 돌파 (일봉 · 사이트 코스닥 + 안랩) — 장 마감 뒤 완성된 일봉만, 실패해도 다른 알림은 그대로
     kosdaq, kosdaq_summary = [], None
     try:
+        if not KOSDAQ_ALERTS:
+            raise StopIteration
         from futures_engine import kosdaq_engine
         kq_since = int(state.setdefault("kosdaq_since", now_ts))
         for ks in kosdaq_engine.scan():
@@ -505,6 +509,8 @@ def main() -> int:
                                           ret_sum=round(sum((x.get("backtest") or {}).get("ahn_ret_sum", 0) for x in kosdaq), 1)),
                               bt=dict(n=sum((x.get("backtest") or {}).get("n", 0) for x in kosdaq), win=sum((x.get("backtest") or {}).get("win", 0) for x in kosdaq),
                                       ret_sum=round(sum((x.get("backtest") or {}).get("ret_sum", 0) for x in kosdaq), 1)))
+    except StopIteration:
+        pass
     except Exception as exc:  # noqa: BLE001
         errors.append(f"코스닥 강한 돌파: {exc}")
     stock_summary = None

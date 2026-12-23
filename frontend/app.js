@@ -2895,8 +2895,8 @@ function stockTlHtml(ss, sum) {
   const bt = (sum && sum.bt) || {};
   const bs = (sum && sum.bt_star) || null;
   const bs2 = (sum && sum.bt_star2) || null;
-  const starTxt = (bs && bs.n ? ` · ⭐ 초기 돌파 ${bs.n}회 · 이김 ${bs.win} · 1회 평균 ${pct(bs.ret_sum / bs.n)}` : "") +
-    (bs2 && bs2.n ? ` · ⭐⭐ +RSI 다이버전스 ${bs2.n}회 · 이김 ${bs2.win} · 1회 평균 ${pct(bs2.ret_sum / bs2.n)}` : "");
+  const starTxt = (bs && bs.n ? ` · ⭐ 강한 돌파 ${bs.n}회 · 이김 ${bs.win} · 1회 평균 ${pct(bs.ret_sum / bs.n)}` : "") +
+    (bs2 && bs2.n ? ` · ⭐⭐ 강한 돌파+시장 ${bs2.n}회 · 이김 ${bs2.win} · 1회 평균 ${pct(bs2.ret_sum / bs2.n)}` : "");
   const liveStar = sum && sum.star_n ? ` (⭐ ${sum.star_n}건 · 합 ${pct(sum.star_ret_sum)})` : "";
   const btTxt = ["US", "KR"].map((m) => bt[m] ? `${m === "US" ? "🇺🇸 미국" : "🇰🇷 코스피"} ${bt[m].n}회 · 이김 ${bt[m].win} · 1회 평균 ${pct(bt[m].n ? bt[m].ret_sum / bt[m].n : 0)}` : "").join(" / ");
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📈📐 <b>주식 노란 선 전략 (1시간봉 · 미국 29 · 코스피 29 + KODEX 200)</b> — 고점 3번+ 닿은 노란 하락선 돌파 + 일봉 큰 흐름 상승 + 정배열(5>25>75) 매수 · 사다리 10→30→60선 매도 · 비상 손절 4ATR (참고 알림)</div>

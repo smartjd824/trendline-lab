@@ -3,13 +3,15 @@
 매수: 고점 3번+ 닿은 노란 하락선(좌우 12봉 · 최근 480봉) 위로 1시간봉 종가 마감
       & 일봉 큰 흐름 상승(50일선 > 200일선, 전날 마감 기준) & 1시간봉 정배열(5 > 25 > 75선) → 다음 봉 시가
 매도: 사다리 10 → 30 → 60선 (한 번 올라간 단계 유지) 아래로 1시간봉 종가 마감 → 다음 봉 시가 · 비상 손절 4 ATR
-근거 (research_stock_combo_wide, 최근 2년 1시간봉): 미국 29종목 97회 승률 42% 1회 +1.26R(+2.2%) · 코스피 29종목 109회 승률 40% +1.82R(+3.4%)
-      앞·뒤 절반, 처음 시험에 없던 종목만 따로 봐도 플러스 · 코스닥·코인은 정배열이 오히려 나빠 넣지 않음
+근거 — 그 당시 거래대금 상위 150 코스피(종목 고르기로 부풀려지지 않게, research_kospi_1h_pit, 최근 2년 1시간봉):
+      496번 승률 38% · 1회 +1.9% (앞 1년 +1.0 · 뒤 1년 +2.8) · 미국은 아직 그 당시 순위 검증 전 (지금 고른 종목 기준 +2.2%)
+      예전 숫자(코스피 +3.4%)는 지금 거래대금 상위로 고른 종목이라 부풀려졌던 값
 비용: 미국 한쪽 0.1% · 한국 0.25% (사이트 매매 비용)
-⭐ 초기 돌파: 신호 순간 아직 5>40>60 정배열 전(40선이 60선 위로 자리 잡기 전) — research_stock_star (59종목 2년 210번):
-   ⭐ 47번 승률 60% · 1회 +5.7% vs 이미 정배열 163번 36% · +1.7% (앞·뒤 1년 · 한국·미국 모두 ⭐가 2~4배) · 매매 규칙은 같고 표시만
-⭐⭐ ⭐ + RSI(14) 상승 다이버전스(신호 전 24봉 안) — research_rsi_div · research_stock_star_div:
-   10번 승률 80% · 1회 +12.8% (앞 +8.1 · 뒤 +15.9 · 미국 +8.7 · 한국 +18.9) · 다이버전스만(⭐ 아님)은 +1.1%로 효과 없어 따로 표시 안 함
+⭐ 강한 돌파 (코스피만) — research_kospi_star: 앞 1년으로 기준을 정하고 뒤 1년으로 확인
+   1시간봉 RSI14 > 66 & 1년 고점에서 18% 안(일봉, 전날) & 종가가 1시간봉 60선보다 2.8 ATR 이상 위
+   → 신호의 37% · 승률 45% · 1회 +4.5% (앞 +2.7 / 뒤 +6.5) vs 나머지 +0.3%
+⭐⭐ ⭐ + (코스피 지수 20일 +3% 이상 또는 일봉 60선 상승 전환) → 신호의 24% · 1회 +5.8% (앞 +4.0 / 뒤 +7.2)
+   (예전 ⭐ 초기 돌파 · ⭐⭐ RSI 다이버전스는 그 당시 종목으로는 효과가 반대로 나와 뺌)
 """
 
 from __future__ import annotations
@@ -84,7 +86,7 @@ def fetch(symbols: list[str]) -> tuple[dict, dict]:
     return hours, days
 
 
-def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame) -> dict[str, Any]:
+def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame, kospi: pd.Series | None = None) -> dict[str, Any]:
     ts_all = hdf.index.tz_convert("UTC").as_unit("s").astype("int64").to_numpy()
     done = ts_all + 3600 <= time.time()                     # 끝난 1시간봉만 (장 마지막 30분 봉은 30분 늦게 반영)
     d = hdf[done]
@@ -107,7 +109,17 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         brk = np.nan_to_num(((c > dv) & (pc <= np.r_[np.nan, dv[:-1]]) & (dt >= 3)).astype(float)).astype(bool)
         mid_aligned = np.nan_to_num(((al_m[0] > m40) & (m40 > m60)).astype(float)).astype(bool)      # 5>40>60 정배열 (⭐ 아님)
     buy = brk & reg & aligned
-    div24 = pd.Series(bull_divergence(l, c).astype(float)).rolling(25, min_periods=1).max().to_numpy() > 0
+    # ⭐ 강한 돌파 · ⭐⭐ (코스피만 · 미국은 검증 전이라 표시 안 함)
+    r14 = _rsi(c)
+    dh = pd.Series(ddf["High"].to_numpy(float), index=dc.index)
+    hi = ((dc / dh.rolling(250, min_periods=120).max() - 1) * 100).shift(1).reindex(day, method="ffill").to_numpy()
+    dm60 = dc.rolling(60).mean()
+    s60 = dm60 / dm60.shift(5) - 1
+    d60t = ((s60 > 0) & (s60 < 0).rolling(21, min_periods=1).max().astype(bool)).shift(1).reindex(day, method="ffill").fillna(False).to_numpy(bool)
+    i20 = (kospi.pct_change(20) * 100).shift(1).reindex(day, method="ffill").to_numpy() if kospi is not None else np.full(len(c), np.nan)
+    with np.errstate(invalid="ignore"):
+        star_a = np.nan_to_num(((r14 > 65.9) & (hi > -18.3) & ((c - m60) / atr > 2.78)).astype(float)).astype(bool) & (mkt == "KR")
+        star_b = star_a & (np.nan_to_num(i20 >= 3.01).astype(bool) | d60t)
     kst = pd.to_datetime(ts + KST_OFFSET, unit="s").strftime("%m-%d %H:%M").tolist()
     dec = 2 if mkt == "US" else 0
     cost = COST[mkt]
@@ -121,15 +133,14 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame)
         if pos is None:
             if pend_buy is not None:
                 a = atr[pend_buy]
-                st1 = not bool(mid_aligned[pend_buy])
-                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0, star=st1, star2=st1 and bool(div24[pend_buy]))
+                pos = dict(entry=o[i], ei=i, entry_ts=int(ts[i]), stop=o[i] - STOP_ATR * a, stage=0, star=bool(star_a[pend_buy]), star2=bool(star_b[pend_buy]))
                 pend_buy, was_near = None, False
             elif buy[i] and np.isfinite(atr[i]):
                 pend_buy = i
                 a_ = da[i]
-                star = not bool(mid_aligned[i])
-                star2 = star and bool(div24[i])
-                ev(i, "BUY", ("⭐⭐ 초기 돌파 + RSI 상승 다이버전스 · " if star2 else "⭐ 초기 돌파 · " if star else "") + f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
+                star = bool(star_a[i])
+                star2 = bool(star_b[i])
+                ev(i, "BUY", ("⭐⭐ 강한 돌파 + 시장 좋음 · " if star2 else "⭐ 강한 돌파 · " if star else "") + f"노란 하락선({dv[i]:,.{dec}f} · {kst[a_]} 꼭지에서 시작 · 고점 {dt[i]}번 닿음) 위로 1시간봉 마감 + 일봉 큰 흐름 상승 + 정배열(5>25>75) "
                              f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i], star=star, star2=star2)
             continue
         p = pos
@@ -187,13 +198,20 @@ def scan() -> list[dict]:
     syms = [s for s, _ in US + KR]
     names = dict(US + KR)
     hours, days = fetch(syms)
+    try:
+        import yfinance as yf
+        k = yf.download("^KS11", period="2y", interval="1d", auto_adjust=True, progress=False)
+        k.columns = [q[0] if isinstance(q, tuple) else q for q in k.columns]
+        kospi = pd.Series(k["Close"].to_numpy(float), index=(k.index.tz_localize(None) if k.index.tz is not None else k.index).normalize())
+    except Exception:  # noqa: BLE001 — 지수 실패해도 ⭐(강한 돌파)는 표시, ⭐⭐만 일봉 60선 전환으로
+        kospi = None
     out = []
     for s in syms:
         mkt = "KR" if s.endswith(".KS") else "US"
         try:
             if s not in hours or len(hours[s]) < 600 or s not in days or len(days[s]) < 210:
                 raise ValueError("시세 부족")
-            out.append(analyze(s, names[s], mkt, hours[s], days[s]))
+            out.append(analyze(s, names[s], mkt, hours[s], days[s], kospi))
         except Exception as exc:  # noqa: BLE001
             out.append(dict(symbol=s, code=s.replace(".KS", ""), name=names[s], market=mkt, icon="🇺🇸" if mkt == "US" else "🇰🇷",
                             error=str(exc), _events=[], _trades=[]))
