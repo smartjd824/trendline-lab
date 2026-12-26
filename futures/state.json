@@ -1,0 +1,557 @@
+{
+ "last_event_ts": {
+  "NQ=F": 1798020000,
+  "GC=F": 1796842800,
+  "CL=F": 1796641200,
+  "NQ=F|reclaim": 1797451200,
+  "GC=F|ladder": 1798048800,
+  "GC=F|reclaim": 1798084800,
+  "CL=F|reclaim": 1797462000,
+  "NQ=F|breakout": 1797915600,
+  "NQ=F|bigtrend": 1795150800,
+  "GC=F|short": 1797613200,
+  "GC=F|breakout": 1790136000,
+  "GC=F|bigtrend": 1788235200,
+  "NQ=F|reversal": 1792036800,
+  "NQ=F|dip": 1793854800,
+  "GC=F|reversal": 1790222400,
+  "NQ=F|majortl": 1797469200,
+  "NQ=F|tlh": 1790175600,
+  "NQ=F|tld": 1792123200,
+  "GC=F|majortl": 1798077600,
+  "GC=F|tlh": 1781719200,
+  "GC=F|tld": 1774238400,
+  "CL=F|majortl": 1798048800,
+  "CL=F|tlh": 1796288400,
+  "BTCUSDT|coin": 1793235600,
+  "ETHUSDT|coin": 1797516000,
+  "SOLUSDT|coin": 1797400800,
+  "XRPUSDT|coin": 1795460400,
+  "BNBUSDT|coin": 1797458400,
+  "AAPL|stocktl": 1780324200,
+  "AMAT|stocktl": 1765549800,
+  "AMD|stocktl": 1790778600,
+  "AMZN|stocktl": 1797949800,
+  "ASML|stocktl": 0,
+  "AVGO|stocktl": 1786649400,
+  "BE|stocktl": 1782412200,
+  "BRK-B|stocktl": 0,
+  "COST|stocktl": 1785418200,
+  "CRWD|stocktl": 1796657400,
+  "GOOGL|stocktl": 1791995400,
+  "INTC|stocktl": 1790605800,
+  "JPM|stocktl": 1792434600,
+  "LLY|stocktl": 1787319000,
+  "LRCX|stocktl": 1787063400,
+  "META|stocktl": 1798122600,
+  "MRVL|stocktl": 1789392600,
+  "MSFT|stocktl": 1798050600,
+  "MSTR|stocktl": 0,
+  "MU|stocktl": 1789140600,
+  "NFLX|stocktl": 0,
+  "NVDA|stocktl": 1770060600,
+  "ORCL|stocktl": 0,
+  "PANW|stocktl": 1796931000,
+  "PLTR|stocktl": 1762270200,
+  "TSLA|stocktl": 0,
+  "TSM|stocktl": 1789392600,
+  "V|stocktl": 0,
+  "WMT|stocktl": 1775568600,
+  "000270.KS|stocktl": 0,
+  "000660.KS|stocktl": 1779152400,
+  "005380.KS|stocktl": 1787108400,
+  "005930.KS|stocktl": 1787108400,
+  "006400.KS|stocktl": 1792022400,
+  "007660.KS|stocktl": 0,
+  "009150.KS|stocktl": 1791763200,
+  "009830.KS|stocktl": 1774224000,
+  "010120.KS|stocktl": 0,
+  "012330.KS|stocktl": 1776996000,
+  "012450.KS|stocktl": 1781845200,
+  "028260.KS|stocktl": 1788926400,
+  "032830.KS|stocktl": 1787533200,
+  "034020.KS|stocktl": 0,
+  "034730.KS|stocktl": 1793318400,
+  "035420.KS|stocktl": 0,
+  "042700.KS|stocktl": 1778817600,
+  "055550.KS|stocktl": 0,
+  "066570.KS|stocktl": 0,
+  "068270.KS|stocktl": 1777431600,
+  "086790.KS|stocktl": 1769749200,
+  "096770.KS|stocktl": 0,
+  "105560.KS|stocktl": 1789534800,
+  "207940.KS|stocktl": 1768953600,
+  "267260.KS|stocktl": 0,
+  "298040.KS|stocktl": 0,
+  "329180.KS|stocktl": 1778043600,
+  "373220.KS|stocktl": 1769734800,
+  "402340.KS|stocktl": 0,
+  "069500.KS|stocktl": 1787893200,
+  "LINKUSDT|coin": 1792645200,
+  "BTCUSDT|coinma": 1791331200,
+  "XRPUSDT|coinma": 1790553600,
+  "036930.KQ|kosdaq": 0,
+  "222800.KQ|kosdaq": 1770908400,
+  "403870.KQ|kosdaq": 1782226800,
+  "196170.KQ|kosdaq": 0,
+  "240810.KQ|kosdaq": 1783263600,
+  "108490.KQ|kosdaq": 1779116400,
+  "086520.KQ|kosdaq": 1774882800,
+  "067310.KQ|kosdaq": 1792422000,
+  "039030.KQ|kosdaq": 0,
+  "247540.KQ|kosdaq": 1772550000,
+  "036540.KQ|kosdaq": 1797346800,
+  "058470.KQ|kosdaq": 1778511600,
+  "095610.KQ|kosdaq": 1784818800,
+  "319660.KQ|kosdaq": 0,
+  "131290.KQ|kosdaq": 1789311600,
+  "098460.KQ|kosdaq": 0,
+  "131970.KQ|kosdaq": 0,
+  "214450.KQ|kosdaq": 0,
+  "277810.KQ|kosdaq": 0,
+  "095340.KQ|kosdaq": 0,
+  "257720.KQ|kosdaq": 0,
+  "218410.KQ|kosdaq": 0,
+  "084370.KQ|kosdaq": 0,
+  "028300.KQ|kosdaq": 1770303600,
+  "089030.KQ|kosdaq": 1782140400,
+  "226950.KQ|kosdaq": 0,
+  "032820.KQ|kosdaq": 0,
+  "356680.KQ|kosdaq": 1796050800,
+  "058610.KQ|kosdaq": 1779116400,
+  "078600.KQ|kosdaq": 0,
+  "087010.KQ|kosdaq": 0,
+  "000250.KQ|kosdaq": 0,
+  "141080.KQ|kosdaq": 1770303600,
+  "064760.KQ|kosdaq": 0,
+  "298380.KQ|kosdaq": 1770217200,
+  "083650.KQ|kosdaq": 0,
+  "005290.KQ|kosdaq": 1774191600,
+  "046970.KQ|kosdaq": 1787238000,
+  "357780.KQ|kosdaq": 0,
+  "035900.KQ|kosdaq": 0,
+  "041510.KQ|kosdaq": 0,
+  "145020.KQ|kosdaq": 1779202800,
+  "310210.KQ|kosdaq": 0,
+  "096530.KQ|kosdaq": 1772463600,
+  "263750.KQ|kosdaq": 0,
+  "237690.KQ|kosdaq": 1778425200,
+  "140860.KQ|kosdaq": 0,
+  "048410.KQ|kosdaq": 0,
+  "214150.KQ|kosdaq": 0,
+  "074600.KQ|kosdaq": 1782140400,
+  "090710.KQ|kosdaq": 0,
+  "281740.KQ|kosdaq": 1772550000,
+  "293490.KQ|kosdaq": 1770303600,
+  "122870.KQ|kosdaq": 0,
+  "090360.KQ|kosdaq": 1779202800,
+  "466100.KQ|kosdaq": 0,
+  "348340.KQ|kosdaq": 1779116400,
+  "039200.KQ|kosdaq": 0,
+  "203650.KQ|kosdaq": 1795964400,
+  "160190.KQ|kosdaq": 0,
+  "044490.KQ|kosdaq": 0,
+  "137400.KQ|kosdaq": 1772550000,
+  "348370.KQ|kosdaq": 0,
+  "189300.KQ|kosdaq": 0,
+  "032500.KQ|kosdaq": 1772550000,
+  "099320.KQ|kosdaq": 0,
+  "035760.KQ|kosdaq": 1772550000,
+  "399720.KQ|kosdaq": 1781794800,
+  "033100.KQ|kosdaq": 0,
+  "056080.KQ|kosdaq": 0,
+  "056190.KQ|kosdaq": 0,
+  "214370.KQ|kosdaq": 0,
+  "068760.KQ|kosdaq": 1772550000,
+  "065350.KQ|kosdaq": 0,
+  "274090.KQ|kosdaq": 1780498800,
+  "389500.KQ|kosdaq": 1780585200,
+  "112040.KQ|kosdaq": 0,
+  "089010.KQ|kosdaq": 1780326000,
+  "211270.KQ|kosdaq": 1779116400,
+  "085660.KQ|kosdaq": 0,
+  "053800.KQ|kosdaq": 1789484400
+ },
+ "rolls": {
+  "NQ=F": [
+   {
+    "ts_utc": 1797264000,
+    "spread": 280.5,
+    "method": "exact",
+    "src": "NQZ26.CME→NQH27.CME"
+   }
+  ],
+  "GC=F": [
+   {
+    "ts_utc": 1795593600,
+    "spread": 28.39990234375,
+    "method": "exact",
+    "src": "GCZ26.CMX→GCG27.CMX"
+   }
+  ],
+  "CL=F": [
+   {
+    "ts_utc": 1794988800,
+    "spread": -1.1400070190429688,
+    "method": "exact",
+    "src": "CLZ26.NYM→CLF27.NYM"
+   },
+   {
+    "ts_utc": 1797494400,
+    "spread": -0.44000244140625,
+    "method": "exact",
+    "src": "CLF27.NYM→CLG27.NYM"
+   }
+  ]
+ },
+ "pending": [],
+ "last_morning": "2026-11-28",
+ "live_since": 1795841220,
+ "calendar": {
+  "events": [
+   {
+    "ts": 1798032600,
+    "title": "Core PCE Price Index m/m",
+    "ko": "근원 PCE 물가 m/m",
+    "impact": "High"
+   },
+   {
+    "ts": 1798032600,
+    "title": "Final GDP q/q",
+    "ko": "GDP 성장률 Final  q/q",
+    "impact": "High"
+   },
+   {
+    "ts": 1798039800,
+    "title": "Crude Oil Inventories",
+    "ko": "원유 재고(EIA)",
+    "impact": "Low"
+   }
+  ],
+  "fetched": 1798296899.863129
+ },
+ "paper": {
+  "open": {
+   "NQ": {
+    "entry": 27813.5,
+    "entry_kst": "12-23 20:51",
+    "units": [
+     "A",
+     "B"
+    ],
+    "risk": 150.6600000000035,
+    "signal_kst": "12-23 19:00"
+   }
+  },
+  "closed": [
+   {
+    "code": "NQ",
+    "name": "나스닥 100",
+    "icon": "📈",
+    "micro": "MNQ",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 27546.75,
+    "exit": 27255.5,
+    "entry_kst": "12-03 12:46",
+    "exit_kst": "12-03 20:16",
+    "qty": 2,
+    "usd": -1170.6,
+    "r": -1.51
+   },
+   {
+    "code": "CL",
+    "name": "크루드 오일",
+    "icon": "🛢️",
+    "micro": "MCL",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 84.3,
+    "exit": 83.06,
+    "entry_kst": "12-07 12:48",
+    "exit_kst": "12-07 21:46",
+    "qty": 1,
+    "usd": -128.5,
+    "r": -1.48
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "절반 매도",
+    "strategy": "기울기 전략",
+    "entry": 3820.1,
+    "exit": 3810.0,
+    "entry_kst": "12-07 08:10",
+    "exit_kst": "12-08 08:10",
+    "qty": 1,
+    "usd": -104.5,
+    "r": -0.27
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 3820.1,
+    "exit": 3857.1,
+    "entry_kst": "12-07 08:10",
+    "exit_kst": "12-10 08:21",
+    "qty": 1,
+    "usd": 365.5,
+    "r": 0.99
+   },
+   {
+    "code": "NQ",
+    "name": "나스닥 100",
+    "icon": "📈",
+    "micro": "MNQ",
+    "kind": "절반 매도",
+    "strategy": "기울기 전략",
+    "entry": 27889.5,
+    "exit": 27889.5,
+    "entry_kst": "12-23 08:00",
+    "exit_kst": "12-23 08:00",
+    "qty": 1,
+    "usd": -2.3,
+    "r": 0.0
+   },
+   {
+    "code": "NQ",
+    "name": "나스닥 100",
+    "icon": "📈",
+    "micro": "MNQ",
+    "kind": "손절",
+    "strategy": "기울기 전략",
+    "entry": 27889.5,
+    "exit": 27889.5,
+    "entry_kst": "12-23 08:00",
+    "exit_kst": "12-23 08:00",
+    "qty": 1,
+    "usd": -2.8,
+    "r": 0.0
+   }
+  ],
+  "queue": []
+ },
+ "paper_ladder": {
+  "open": {
+   "GC": {
+    "entry": 3641.60009765625,
+    "entry_kst": "12-24 08:00",
+    "units": [
+     "A"
+    ],
+    "risk": 21.93070837192554,
+    "signal_kst": "12-24 03:00"
+   }
+  },
+  "closed": [
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3687.1,
+    "exit": 3671.1,
+    "entry_kst": "12-03 08:00",
+    "exit_kst": "12-04 15:43",
+    "qty": 1,
+    "usd": -163.5,
+    "r": -0.67
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3795.1,
+    "exit": 3704.9,
+    "entry_kst": "12-07 16:03",
+    "exit_kst": "12-11 08:00",
+    "qty": 1,
+    "usd": -905.5,
+    "r": -2.31
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3729.3,
+    "exit": 3712.3,
+    "entry_kst": "12-14 12:26",
+    "exit_kst": "12-14 19:10",
+    "qty": 1,
+    "usd": -173.5,
+    "r": -0.54
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3717.2,
+    "exit": 3704.4,
+    "entry_kst": "12-16 08:25",
+    "exit_kst": "12-16 11:52",
+    "qty": 1,
+    "usd": -131.5,
+    "r": -0.48
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🪜 사다리 전략",
+    "entry": 3618.4,
+    "exit": 3696.8,
+    "entry_kst": "12-23 08:00",
+    "exit_kst": "12-18 12:54",
+    "qty": 1,
+    "usd": 780.5,
+    "r": 3.48
+   }
+  ],
+  "queue": []
+ },
+ "paper_reclaim": {
+  "open": {
+   "NQ": {
+    "entry": 27889.5,
+    "entry_kst": "12-23 08:00",
+    "units": [
+     "A"
+    ],
+    "risk": 236.5165429763852,
+    "signal_kst": "12-17 05:00"
+   },
+   "CL": {
+    "entry": 84.37999725341797,
+    "entry_kst": "12-23 08:00",
+    "units": [
+     "A"
+    ],
+    "risk": 0.6360209607905436,
+    "signal_kst": "12-17 08:00"
+   }
+  },
+  "closed": [
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "매도",
+    "strategy": "🔄 120선 회복 전략",
+    "entry": 3618.4,
+    "exit": 3696.8,
+    "entry_kst": "12-23 08:00",
+    "exit_kst": "12-18 12:54",
+    "qty": 1,
+    "usd": 780.5,
+    "r": 3.3
+   }
+  ],
+  "queue": []
+ },
+ "ladder_since": 1796221538,
+ "reclaim_since": 1796221538,
+ "paper_short": {
+  "open": {},
+  "closed": [
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "되사기(숏 청산)",
+    "strategy": "🔻 숏 전략(시험)",
+    "entry": 3660.9,
+    "exit": 3618.4,
+    "entry_kst": "12-16 23:05",
+    "exit_kst": "12-23 08:00",
+    "qty": 1,
+    "usd": 421.5,
+    "r": 1.81
+   },
+   {
+    "code": "GC",
+    "name": "금",
+    "icon": "🥇",
+    "micro": "MGC",
+    "kind": "숏 손절",
+    "strategy": "🔻 숏 전략(시험)",
+    "entry": 3618.4,
+    "exit": 3618.4,
+    "entry_kst": "12-23 08:00",
+    "exit_kst": "12-23 08:00",
+    "qty": 1,
+    "usd": -4.5,
+    "r": -0.0
+   }
+  ],
+  "queue": []
+ },
+ "paper_breakout": {
+  "open": {
+   "NQ": {
+    "entry": 27889.5,
+    "entry_kst": "12-23 08:00",
+    "units": [
+     "A",
+     "B"
+    ],
+    "risk": 1254.3638131917032,
+    "signal_kst": "12-21 일봉"
+   }
+  },
+  "closed": [],
+  "queue": []
+ },
+ "short_since": 1797263676,
+ "breakout_since": 1797263676,
+ "paper_reversal": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "paper_dip": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "reversal_since": 1797418118,
+ "dip_since": 1797418118,
+ "coin_since": 1797429253,
+ "paper_tl_hour": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "paper_tl_day": {
+  "open": {},
+  "closed": [],
+  "queue": []
+ },
+ "tl_hour_since": 1797429253,
+ "tl_day_since": 1797429253,
+ "chat_enc": "kJ2VyovyOXq4QCf++BW84DbjVlF870xV3Wm3Lv8+2jtvomAkqG0v/q/X",
+ "stock_since": 1797520571,
+ "coin_since_v2": 1797523981,
+ "coinma_since": 1797523981,
+ "kosdaq_since": 1797958006
+}
