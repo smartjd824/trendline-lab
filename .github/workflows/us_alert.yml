@@ -1,0 +1,58 @@
+name: 미국 알림 (지수 ETF 200일선 · 대표 종목 큰 양봉)
+
+on:
+  schedule:
+    # 미국 장 마감(한국 05시·겨울 06시) 뒤 아침에 확인. 깃허브가 건너뛰거나 시세가 늦을 때를 대비해 세 번 (같은 신호는 한 번만 보냄)
+    - cron: "23 22 * * 1-5"   # 화~토 07:23 KST
+    - cron: "23 0 * * 2-6"    # 화~토 09:23 KST
+    - cron: "23 4 * * 2-6"    # 화~토 13:23 KST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "보내지 않고 계산만 하기"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # track/us_signals.csv (보낸 신호 기록)
+
+concurrency:
+  group: us-alert
+  cancel-in-progress: false
+
+jobs:
+  us:
+    name: 신호 계산·알림
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 저장소 내려받기
+        uses: actions/checkout@v4
+
+      - name: uv 설치
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 파이썬 패키지 설치
+        run: uv sync
+
+      - name: 신호 계산 + 텔레그램 알림
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then uv run python us_alert.py --dry-run; else uv run python us_alert.py; fi
+
+      - name: 보낸 신호 기록 커밋
+        if: always()
+        run: |
+          [ -f track/us_signals.csv ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add track/us_signals.csv
+          if git diff --cached --quiet; then echo "새 신호 없음"; exit 0; fi
+          git commit -m "미국 신호 기록 $(TZ=Asia/Seoul date '+%F %H:%M')"
+          for i in 1 2 3; do git pull --rebase --autostash && git push && exit 0; sleep 5; done
+          echo "::error::신호 기록 push 실패 (다음 실행에서 같은 알림이 다시 갈 수 있음)"; exit 1
