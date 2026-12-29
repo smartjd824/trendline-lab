@@ -3,6 +3,7 @@
 - 규칙과 근거: futures_engine/long_engine.py
 - track/long_signals.csv 에 보낸 신호를 남겨 같은 신호를 두 번 보내지 않고, 코스피 신호는 매도 조건이 나오면 한 번 알림
 - 신호가 없는 날은 메시지를 보내지 않음
+- 📒 코스피 15>50 돌파 모의 계좌(futures_engine/cross_paper.py)를 track/cross_paper.json 에 기록 (알림 없음)
 
 실행: python long_alert.py [--dry-run]   (--dry-run: 보내지도 기록하지도 않음)
 """
@@ -18,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from futures_alert import send
+from futures_engine import cross_paper
 from futures_engine import long_engine as L
 from quiet import hold
 from signfmt import mark
@@ -174,6 +176,10 @@ def main() -> int:
             outs = sells(p, log, days)
             dip_outs = dip_sells(p, log)
             dips = dip_rows(raw, p, s["rank"], names, log, days)
+            try:
+                print("📒 15>50 모의:", cross_paper.summary(cross_paper.update(p, s, names, save=not args.dry_run)))
+            except Exception as exc:  # noqa: BLE001  모의 기록이 잘못돼도 알림은 그대로 보냄
+                print("::warning::15>50 모의 기록 실패:", repr(exc)[:200])
     buys, watch = found.get("KOSPI", []), found.get("KOSDAQ", [])
     print(f"코스피 매수 {len(buys)} · 매도 {len(outs)} · 과매도 매수 {len(dips)} · 과매도 매도 {len(dip_outs)} · 코스닥 지켜볼 {len(watch)} · 실패 {failed}")
     if buys or watch or outs or dips or dip_outs:

@@ -14,7 +14,7 @@ on:
         default: true
 
 permissions:
-  contents: write   # track/long_signals.csv (보낸 신호 기록)
+  contents: write   # track/long_signals.csv (보낸 신호) · track/cross_paper.json (모의 계좌)
 
 concurrency:
   group: long-alert
@@ -48,10 +48,9 @@ jobs:
       - name: 보낸 신호 기록 커밋
         if: always()
         run: |
-          [ -f track/long_signals.csv ] || exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add track/long_signals.csv
+          for f in track/long_signals.csv track/cross_paper.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then echo "새 신호 없음"; exit 0; fi
           git commit -m "장기 상승 신호 기록 $(TZ=Asia/Seoul date '+%F %H:%M')"
           for i in 1 2 3; do git pull --rebase --autostash && git push && exit 0; sleep 5; done

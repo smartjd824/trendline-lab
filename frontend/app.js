@@ -2759,6 +2759,7 @@ async function loadFutures(force = false) {
   try {
     if (force || !fut.data) fut.data = await futFetch("latest.json");
     if (force) fut.charts = {};
+    if (force || !fut.cross) fut.cross = await fetch(`${futDataBase().replace("futures-data/futures", "main/track")}/cross_paper.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     renderFutHeader();
     renderFutCards();
     renderFutExtras();
@@ -2846,7 +2847,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + oilDailyHtml(d.oil_daily) + trend4hHtml(d.trend4h) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + oilDailyHtml(d.oil_daily) + crossPaperHtml(fut.cross) + trend4hHtml(d.trend4h) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2889,6 +2890,23 @@ function oilDailyHtml(o) {
     <table class="data-table"><thead><tr><th></th><th>규칙과 41년 시험</th><th>지금</th><th class="num">기록</th></tr></thead><tbody>
     ${row("buy", "🔼 매수", "10일선이 40일선 위로 + 200일선 상승(또는 1달 -2%까지, 돌아서는 중) → 60거래일 · 54번 승률 70% · 1번당 +9.1%", `기다리는 중 · 200일선 조건 ${n.rise ? "맞음" : "안 맞음"} · 10일선이 40일선보다 ${pct(n.gap)}`)}
     ${row("sell", "🔽 매도 ⚠️ 참고", "20일선이 120일선 아래로 + 200일선 미세 하락 → 120일선 위 마감이면 정리 · 13번뿐 · 폭락 때만 크게 범", `기다리는 중 · 200일선 조건 ${n.fall ? "맞음" : "안 맞음"} · 20일선이 120일선보다 ${pct(n.gap2)}`)}
+    </tbody></table></div>`;
+}
+
+function crossPaperHtml(b) {
+  if (!b || !b.acc) return "";
+  const pct = (v) => { const n = Number(v) || 0; return `<b class="${n >= 0 ? "pos" : "neg"}">${n > 0 ? "+" : n < 0 ? "-" : "±"}${Math.abs(n).toFixed(1)}%</b>`; };
+  const row = (k, name, past) => {
+    const a = b.acc[k], win = a.trades.filter((t) => t.ret > 0).length;
+    const list = a.pos.map((q) => `${q.kind === "new" ? "🆕 " : ""}${escHtml(q.name)} ${pct((q.up - 1) * 100)}`).join(" · ");
+    return `<tr><td>${name}<div class="muted">과거 ${past}</div></td><td class="num">${pct((a.eq - 1) * 100)}</td><td class="num">${(a.mdd * 100).toFixed(1)}%</td><td class="num">${a.trades.length}건 · 이김 ${win}</td><td>${a.pos.length}/20칸${list ? `<div class="muted">${list}</div>` : ""}</td></tr>`;
+  };
+  const wait = (b.queue || []).length;
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📒 <b>코스피 계좌 비교 (모의 · 텔레그램 알림 없음)</b> — 지금 알림에 15일선>50일선 돌파를 더하면 나아지는지 확인 · 비용 반영</div>
+    <div class="muted">새 조건 🆕: 200일선 상승·평평 + 1년 고점의 90% 이상 + 60일 동안 급등 없음 + 하루 움직임 3% 이상 → 고점에서 20% 밀리면 매도<br>${escHtml(b.since)}부터 기록 · 마지막 확인 ${escHtml(b.last)} · 나온 신호: 지금 알림 ${b.signals.old} · 새 조건 ${b.signals.new}${wait ? ` · 다음 날 시가에 살 후보 ${wait}` : ""}</div>
+    <table class="data-table"><thead><tr><th>계좌 (20칸)</th><th class="num">누적</th><th class="num">최대 손실</th><th class="num">끝난 거래</th><th>보유</th></tr></thead><tbody>
+    ${row("now", "지금 알림만", "연 +16.5% · 최대 손실 -36%")}
+    ${row("mix", "지금 알림 10칸 + 새 조건 10칸", "연 +18.2% · 최대 손실 -32%")}
     </tbody></table></div>`;
 }
 

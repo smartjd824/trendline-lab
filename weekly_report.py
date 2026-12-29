@@ -4,6 +4,7 @@
   1. 순환 모의 포트폴리오: 시장별 후보 규칙의 '이번 주' 수익과 '규칙 고정 후' 순위  (track/forward_log.csv)
   2. 선물 가상 매매: 전략별 이번 주 확정 손익·건수와 누적                          (futures-data 브랜치 futures/state.json)
   3. 금+코인 4시간봉 양방향 모의 기록                                           (같은 state.json)
+  4. 코스피 계좌 비교: 지금 알림만 / 15>50 돌파를 더한 것                          (track/cross_paper.json)
 
 사용: python weekly_report.py [--futures-state futures_out/futures/state.json] [--dry]
 """
@@ -152,6 +153,19 @@ def oil_daily_section(state_path: Path) -> list[str]:
     return L
 
 
+def cross_section() -> list[str]:
+    """📒 코스피 15>50 돌파 모의 계좌 (지금 알림만 쓰는 계좌와 비교)."""
+    from futures_engine import cross_paper
+    c = cross_paper.summary(cross_paper.load())
+    if not c:
+        return []
+    L = ["", f"<b>📒 코스피 계좌 비교</b> <i>(모의 · {c['since'][5:]}부터 {c['days']}거래일)</i>"]
+    for k, nm in (("now", "지금 알림만"), ("mix", "지금 알림 + 15&gt;50 돌파")):
+        a = c[k]
+        L.append(f"   {nm}: 이번 주 {pl_pct(a['week_pct'], 1)} · 누적 {pl_pct(a['total_pct'], 1)} · 최대 손실 {a['mdd_pct']:.1f}% · 보유 {a['held']}종목")
+    return L
+
+
 def build(state_path: Path) -> str:
     now = datetime.now(KST)
     wd = "월화수목금토일"[now.weekday()]
@@ -163,6 +177,7 @@ def build(state_path: Path) -> str:
     L += trend4h_section(state_path)
     L += gold_line_section(state_path)
     L += oil_daily_section(state_path)
+    L += cross_section()
     L += ["", f'🔗 <a href="{SITE_URL}">자세히 보기</a>', "<i>※ 모의 투자 기록이며 투자 권유가 아닙니다.</i>"]
     return "\n".join(L)
 
