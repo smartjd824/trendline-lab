@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 DAYS = 90
 FIRST = "2027-03-29"                 # 첫 키: 2026-12-29에 만든 90일짜리
-STAGES = (14, 7, 3, 1, 0)            # 며칠 남았을 때 알릴지
+STAGES = (7, 3, 1, 0)            # 며칠 남았을 때 알릴지
 
 
 def expiry(state: dict) -> date:
