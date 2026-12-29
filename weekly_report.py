@@ -120,6 +120,21 @@ def trend4h_section(state_path: Path) -> list[str]:
     return L
 
 
+def gold_line_section(state_path: Path) -> list[str]:
+    """🥇 금 1시간봉 노란선 돌파 (양방향 · 24시간) 모의 기록."""
+    if not state_path.exists():
+        return []
+    from futures_engine import gold_line
+    g = gold_line.summary(json.loads(state_path.read_text(encoding="utf-8")))
+    if not g:
+        return []
+    L = ["", "<b>🥇 금 노란선 돌파 (24시간)</b> <i>(모의 기록)</i>",
+         f"이번 주 {pl_pct(g['week_pct'], 2)} · 누적 {pl_pct(g['total_pct'], 2)} ({g['n']}건 중 이익 {g['win']}건) <i>({g['since'][:10]}부터)</i>"]
+    if g["pos"]:
+        L.append(f"   📌 {'매수' if g['pos']['side'] > 0 else '숏'} 중 @ {g['pos']['entry']:,} · 청산 예정 {g['pos']['due_kst']}")
+    return L
+
+
 def build(state_path: Path) -> str:
     now = datetime.now(KST)
     wd = "월화수목금토일"[now.weekday()]
@@ -129,6 +144,7 @@ def build(state_path: Path) -> str:
     L.append("<b>📈 선물 가상 매매</b>")
     L += futures_section(state_path, now)
     L += trend4h_section(state_path)
+    L += gold_line_section(state_path)
     L += ["", f'🔗 <a href="{SITE_URL}">자세히 보기</a>', "<i>※ 모의 투자 기록이며 투자 권유가 아닙니다.</i>"]
     return "\n".join(L)
 

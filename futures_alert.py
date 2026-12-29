@@ -401,6 +401,20 @@ def main() -> int:
                 if e["ts"] > prev:
                     new_events.append((summ, e))
 
+    # 🥇📐 금 1시간봉 노란선 돌파 (양방향 · 24시간 뒤 청산)
+    gold_sum, gold_price = None, None
+    for s in summaries:
+        feed = s.pop("_gold_line", None)
+        if not feed:
+            continue
+        gold_price = s["price"]
+        try:
+            from futures_engine import gold_line
+            gold_line.update(state, feed)
+            gold_sum = gold_line.summary(state, gold_price)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"금 노란선: {exc}")
+
     # 🪙 코인 노란 선 전략 (바이낸스 1시간봉)
     coins = []
     try:
@@ -548,6 +562,10 @@ def main() -> int:
     msgs = []
     for r in replies:
         msgs.append(r)
+    # 금 노란선: 밤에는 outbox에 두었다가 07시 뒤 보냄. ⭐ 상급 돌파와 같은 봉이면 그 알림 아래에 묶음
+    gold_out = list((state.get("paper_gold_line") or {}).get("outbox") or []) if (night["allowed"] and gold_price) else []
+    gold_same = {x["id"]: x for x in gold_out if x["kind"] == "in"}
+    gold_joined = set()
     alert_events = [(s, e) for s, e in new_events if not is_muted(e, s, positions)]
     quiet_buys = [(s, e) for s, e in alert_events if is_quiet_buy(e, s)]
     alert_events = [(s, e) for s, e in alert_events if not is_quiet_buy(e, s)]
@@ -570,6 +588,9 @@ def main() -> int:
                 pl = paper.open_line(state, s, paper.book_of(e["kind"]))
                 if pl:
                     ln += "\n   " + pl
+            if e["kind"] == "Y_BUY" and s["code"] == "GC" and e["ts"] in gold_same:
+                ln += "\n" + gold_line.text(dict(gold_same[e["ts"]], same=False), gold_price)
+                gold_joined.add(e["ts"])
             lines.append(ln)
         if quiet_buys:
             lines.append("ℹ️ <i>큰 흐름 하락이라 쉬는 매수 신호 (참고 · 가상 매매엔 기록)</i>: " +
@@ -581,6 +602,9 @@ def main() -> int:
         else:
             pending.extend(lines)
             state.setdefault("pending_buttons", []).extend(buttons)
+    gold_txt = [gold_line.text(x, gold_price) for x in gold_out if not (x["kind"] == "in" and x["id"] in gold_joined)]
+    if gold_txt:
+        msgs.append("\n\n".join(gold_txt))
     # 내 포지션 손절선 도달 (한 번만)
     pos_changed = False
     for s in summaries:
@@ -623,6 +647,8 @@ def main() -> int:
 
     sent_ok = all(send(token, chat, m, args.dry_run) for m in msgs) if msgs else True
     if sent_ok:
+        if gold_out:
+            state["paper_gold_line"]["outbox"] = []
         for s, e in new_events:
             k_ = s["symbol"] + STRAT_SUFFIX.get(e.get("strategy") or "", "")
             last_ts[k_] = max(int(last_ts.get(k_, 0)), e["ts"])
@@ -664,7 +690,7 @@ def main() -> int:
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
-                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma, trend4h=trend4h_sum,
+                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma, trend4h=trend4h_sum, gold_line=gold_sum,
                   stocks=stocks, stock_summary=stock_summary, kosdaq=kosdaq, kosdaq_summary=kosdaq_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",

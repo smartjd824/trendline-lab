@@ -1037,6 +1037,11 @@ def run_major_tl(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
             a = ua[t]
             events.append(dict(ts=int(ts[t]), bar_kst=d["time_kst"].iat[t], kind="M_DN", strategy="주요추세선", price=round(float(c[t]), dec), touches=int(ut[t]),
                                text=f"주요 상승 추세선({uv[t]:,.{dec}f} · {d['time_kst'].iat[a]} 바닥 {l[a]:,.{dec}f}에서 시작 · 저점 {ut[t]}번 닿음) 아래로 종가 마감 → 보유 중이면 매도 점검"))
+    # 금 노란선 24시간 규칙용: 3번+ 닿은 선을 깬 봉 전부 (바로 앞 봉에 선이 없었어도 포함 — 시험과 같은 조건)
+    with np.errstate(invalid="ignore"):
+        breaks = sorted([dict(ts=int(ts[t]), side=1, touches=int(dt[t]), line=float(dv[t]), price=float(c[t])) for t in np.flatnonzero((c > dv) & (dt >= MAJOR_ALERT_TOUCH))]
+                        + [dict(ts=int(ts[t]), side=-1, touches=int(ut[t]), line=float(uv[t]), price=float(c[t])) for t in np.flatnonzero((c < uv) & (ut >= MAJOR_ALERT_TOUCH))],
+                        key=lambda b: b["ts"])
     # 지금 살아 있는 선 (마지막 완성 봉까지 자료로 다음 봉 위치까지 연장)
     n = len(c)
     hh, cc, aa = np.r_[h, h[-1]], np.r_[c, c[-1]], np.r_[atr, atr[-1]]
@@ -1054,7 +1059,7 @@ def run_major_tl(df: pd.DataFrame, spec: dict) -> dict[str, Any]:
         lines["up"] = dict(anchor_i=a, anchor_ts=int(ts[a]), anchor_val=float(l[a]), slope=float(-s3[-1]), touches=int(t3[-1]),
                            now=round(float(l[a] - s3[-1] * (n - a)), dec))
     state = dict(down=lines.get("down"), up=lines.get("up"), bar_seconds=3600, last_ts=int(ts[-1]))
-    return dict(events=events, state=state, lines=lines, n=n)
+    return dict(events=events, state=state, lines=lines, n=n, breaks=breaks)
 
 
 # ------------------------------------------------------------------ 📐 추세선 돌파 전략 (12-16 연구: research_tl_more · research_tl_touch)
@@ -1437,6 +1442,9 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     if not df15.empty:
         charts["15m"] = chart_payload(df15, [], 2400, spec["decimals"], month_bars=1900)   # 약 1달
     summary["_trades_all"] = res["trades"]
+    if sym == "GC=F":     # 🥇📐 금 노란선 24시간 (gold_line.py)
+        summary["_gold_line"] = dict(ts=[int(x) for x in df60["ts_utc"]], open=[float(x) for x in df60["open"]],
+                                     breaks=[dict(b, same=b["side"] > 0 and b["ts"] in tlh["buy_ts"]) for b in mtl["breaks"]])
     if lad:
         summary["ladder"] = dict(state=lad["state"], backtest=bt_summary(lad["trades"]), recent_events=lad["events"][-10:][::-1],
                                  rule="준비(주가>5선>40선>20선) 뒤 20선↗40선 골든크로스 매수 · 매도선 30→100→250 계단식 · 비상 손절 4 ATR")
