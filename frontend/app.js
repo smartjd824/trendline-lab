@@ -2898,12 +2898,12 @@ function crossPaperHtml(b) {
   const pct = (v) => { const n = Number(v) || 0; return `<b class="${n >= 0 ? "pos" : "neg"}">${n > 0 ? "+" : n < 0 ? "-" : "±"}${Math.abs(n).toFixed(1)}%</b>`; };
   const row = (k, name, past) => {
     const a = b.acc[k], win = a.trades.filter((t) => t.ret > 0).length;
-    const list = a.pos.map((q) => `${q.kind === "new" ? "🆕 " : ""}${escHtml(q.name)} ${pct((q.up - 1) * 100)}`).join(" · ");
+    const list = a.pos.map((q) => `${q.kind === "new" ? "🆕" : ""}${q.tl ? "📐" : ""} ${escHtml(q.name)} ${pct((q.up - 1) * 100)}`).join(" · ");
     return `<tr><td>${name}<div class="muted">과거 ${past}</div></td><td class="num">${pct((a.eq - 1) * 100)}</td><td class="num">${(a.mdd * 100).toFixed(1)}%</td><td class="num">${a.trades.length}건 · 이김 ${win}</td><td>${a.pos.length}/20칸${list ? `<div class="muted">${list}</div>` : ""}</td></tr>`;
   };
   const wait = (b.queue || []).length;
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📒 <b>코스피 계좌 비교 (모의 · 텔레그램 알림 없음)</b> — 지금 알림에 15일선>50일선 돌파를 더하면 나아지는지 확인 · 비용 반영</div>
-    <div class="muted">새 조건 🆕: 200일선 상승·평평 + 1년 고점의 90% 이상 + 60일 동안 급등 없음 + 하루 움직임 3% 이상 → 고점에서 20% 밀리면 매도<br>${escHtml(b.since)}부터 기록 · 마지막 확인 ${escHtml(b.last)} · 나온 신호: 지금 알림 ${b.signals.old} · 새 조건 ${b.signals.new}${wait ? ` · 다음 날 시가에 살 후보 ${wait}` : ""}</div>
+    <div class="muted">새 조건 🆕: 200일선 상승·평평 + 1년 고점의 90% 이상 + 60일 동안 급등 없음 + 하루 움직임 3% 이상 → 고점에서 20% 밀리면 매도 · 📐 = 고점을 이은 추세선을 20일 안에 돌파<br>${escHtml(b.since)}부터 기록 · 마지막 확인 ${escHtml(b.last)} · 나온 신호: 지금 알림 ${b.signals.old} · 새 조건 ${b.signals.new}${wait ? ` · 다음 날 시가에 살 후보 ${wait}` : ""}</div>
     <table class="data-table"><thead><tr><th>계좌 (20칸)</th><th class="num">누적</th><th class="num">최대 손실</th><th class="num">끝난 거래</th><th>보유</th></tr></thead><tbody>
     ${row("now", "지금 알림만", "연 +16.5% · 최대 손실 -36%")}
     ${row("mix", "지금 알림 10칸 + 새 조건 10칸", "연 +18.2% · 최대 손실 -32%")}

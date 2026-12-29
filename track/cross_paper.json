@@ -1,1 +1,1 @@
-{"since":"2026-12-29","last":"2026-12-29","queue":[["138040.KS","new"]],"signals":{"old":0,"new":1},"acc":{"now":{"cash":1.0,"eq":1.0,"peak":1.0,"mdd":0.0,"pos":[],"trades":[]},"mix":{"cash":1.0,"eq":1.0,"peak":1.0,"mdd":0.0,"pos":[],"trades":[]}},"curve":[["2026-12-29",1.0,1.0]]}
+{"since":"2026-12-29","last":"2026-12-29","queue":[["138040.KS","new",false]],"signals":{"old":0,"new":1},"acc":{"now":{"cash":1.0,"eq":1.0,"peak":1.0,"mdd":0.0,"pos":[],"trades":[]},"mix":{"cash":1.0,"eq":1.0,"peak":1.0,"mdd":0.0,"pos":[],"trades":[]}},"curve":[["2026-12-29",1.0,1.0]]}

@@ -5,7 +5,8 @@
   + 종가가 1년 최고가의 90% 이상 + 최근 60일 하루 +10% 넘는 급등 없음 + 하루 움직임(ATR14/종가) 3% 이상
   → 다음 날 시가 매수 · 종가가 산 뒤 최고 종가(또는 산 값)보다 20% 넘게 밀리면 다음 날 시가 매도 · 최대 250거래일
   1,344번 승률 45% · 1번당 +9.8% · 시장보다 +4.7% (2005~12 +6.2 · 2013~19 +3.2 · 2020~ +4.2). 코스닥에 그대로 써도 시장보다 +5.3%
-  조건 없는 15>50은 시장보다 +1.0%뿐. 고점을 이은 추세선 돌파·RSI·MACD·거래대금은 더해도 나아지지 않아 넣지 않음
+  조건 없는 15>50은 시장보다 +1.0%뿐. RSI·MACD·거래대금은 더해도 나아지지 않아 넣지 않음
+  📐 고점을 이은 내림 추세선(앞뒤 20일 고점 두 개)을 20일 안에 돌파한 신호는 시장보다 +6.2%(코스닥 +9.6%)로 더 좋았지만 164번뿐이라 조건에는 넣지 않고 표시만 남김
 계좌 (20칸, 한 칸 = 자산의 1/20, 과거 연수익/최대 손실): ① 지금 알림만 +16.5%/-36% · ② 지금 알림 10칸 + 새 조건 10칸 +18.2%/-32%
 칸보다 신호가 많으면 종목코드·날짜로 정한 무작위 순서로 고름(시험과 같게). 처음 실행한 날부터 기록하고, 실행이 빠져도 이어서 처리.
 """
@@ -40,6 +41,15 @@ def signals(p: dict[str, pd.DataFrame], rank: pd.DataFrame) -> pd.DataFrame:
     calm = (c.pct_change(fill_method=None) > JUMP).rolling(60).sum() == 0
     e = cross & trend & (c >= NEAR * h.rolling(250, min_periods=200).max()) & calm & (atr >= ATR) & (rank <= TOP) & p["close"].notna()
     return e & ~(e.shift(1, fill_value=False).rolling(GAP, min_periods=1).max() > 0)
+
+
+def broke_line(p: dict[str, pd.DataFrame], sym: str, day: str) -> bool:
+    """📐 최근 고점 두 개를 이은 내림 추세선을 20일 안에 아래에서 위로 돌파했고 지금도 위인가."""
+    c = p["close"][sym].loc[p["close"][sym].first_valid_index():day].ffill()
+    line = -L.support_line(-p["high"][sym].loc[c.index].fillna(c).to_numpy(float))
+    up, has = c.to_numpy(float) > line, np.isfinite(line)
+    hit = np.flatnonzero(up[1:] & has[1:] & has[:-1] & ~up[:-1]) + 1
+    return bool(has[-1] and up[-1] and len(hit) and len(c) - 1 - hit[-1] <= 20)
 
 
 def _order(day: str, code: str) -> str:
@@ -79,6 +89,7 @@ def step(book: dict, p: dict[str, pd.DataFrame], s: dict[str, pd.DataFrame], nam
         got = [[cl.columns[j], k] for k, m in (("old", old), ("new", nw)) for j in np.flatnonzero(m[i])]
         for _, k in got:
             book["signals"][k] += 1
+        got = [x + [x[1] == "new" and broke_line(p, x[0], days[i])] for x in got]
         return sorted(got, key=lambda x: _order(days[i], x[0] + x[1]))
 
     if first is not None:
@@ -96,11 +107,11 @@ def step(book: dict, p: dict[str, pd.DataFrame], s: dict[str, pd.DataFrame], nam
                 if q.get("out") and j is not None and O[i, j] > 0 and C[i - 1, j] > 0:
                     v = q["val"] * O[i, j] / C[i - 1, j]
                     A["cash"] += v * (1 - COST)
-                    A["trades"].append(dict(sym=q["sym"], name=q["name"], kind=q["kind"], day=q["day"], exit_day=day, ret=round(q["up"] * O[i, j] / C[i - 1, j] * (1 - COST) ** 2 - 1, 5)))
+                    A["trades"].append(dict(sym=q["sym"], name=q["name"], kind=q["kind"], tl=q.get("tl", False), day=q["day"], exit_day=day, ret=round(q["up"] * O[i, j] / C[i - 1, j] * (1 - COST) ** 2 - 1, 5)))
                 else:
                     keep.append(q)
             A["pos"], base = keep, A["eq"]
-            for sym, kind in book["queue"]:          # 어제 신호 → 오늘 시가에 삼
+            for sym, kind, *tl in book["queue"]:     # 어제 신호 → 오늘 시가에 삼
                 j = col.get(sym)
                 if kind not in limit or j is None or not O[i, j] > 0 or len(A["pos"]) >= SLOTS or sum(q["kind"] == kind for q in A["pos"]) >= limit[kind] or any(q["sym"] == sym for q in A["pos"]):
                     continue
@@ -108,7 +119,7 @@ def step(book: dict, p: dict[str, pd.DataFrame], s: dict[str, pd.DataFrame], nam
                 if amt < base / SLOTS * .3:
                     continue
                 A["cash"] -= amt
-                A["pos"].append(dict(sym=sym, name=names.get(sym, sym), kind=kind, day=day, val=amt * (1 - COST), up=1.0, pk=1.0, bars=0, fresh=True))
+                A["pos"].append(dict(sym=sym, name=names.get(sym, sym), kind=kind, day=day, val=amt * (1 - COST), up=1.0, pk=1.0, bars=0, tl=bool(tl and tl[0]), fresh=True))
             for q in A["pos"]:
                 j = col.get(q["sym"])
                 if j is not None and C[i, j] > 0:
