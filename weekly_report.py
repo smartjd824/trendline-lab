@@ -136,6 +136,22 @@ def gold_line_section(state_path: Path) -> list[str]:
     return L
 
 
+def oil_daily_section(state_path: Path) -> list[str]:
+    """🛢 원유 일봉 매수 · 매도(참고) 모의 기록."""
+    if not state_path.exists():
+        return []
+    from futures_engine import oil_daily
+    o = oil_daily.summary(json.loads(state_path.read_text(encoding="utf-8")))
+    if not o:
+        return []
+    L = ["", "<b>🛢 원유 일봉</b> <i>(모의 기록 · 원유 ETF 기준)</i>"]
+    for k, nm in (("buy", "🔼 매수"), ("sell", "🔽 매도(참고)")):
+        b, p = o[k], o[k]["pos"]
+        now = f"보유 {p['bars']}거래일째 {pl_pct(p['pnl_pct'] or 0, 1)}" if p and p["day"] else "신호 나옴" if p else "기다리는 중"
+        L.append(f"   {nm}: {now} · 누적 {pl_pct(b['total_pct'], 1)} ({b['n']}건 중 이익 {b['win']}건)")
+    return L
+
+
 def build(state_path: Path) -> str:
     now = datetime.now(KST)
     wd = "월화수목금토일"[now.weekday()]
@@ -146,6 +162,7 @@ def build(state_path: Path) -> str:
     L += futures_section(state_path, now)
     L += trend4h_section(state_path)
     L += gold_line_section(state_path)
+    L += oil_daily_section(state_path)
     L += ["", f'🔗 <a href="{SITE_URL}">자세히 보기</a>', "<i>※ 모의 투자 기록이며 투자 권유가 아닙니다.</i>"]
     return "\n".join(L)
 

@@ -2846,7 +2846,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + trend4hHtml(d.trend4h) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + oilDailyHtml(d.oil_daily) + trend4hHtml(d.trend4h) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -2872,6 +2872,24 @@ function goldLineHtml(g) {
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🥇 <b>금 노란선 돌파 (1시간봉 · 양방향 · ${g.rest ? "😴 큰 흐름 하락이라 텔레그램은 쉬고 기록만" : "텔레그램 알림"})</b> — 3번 이상 닿은 노란선 위로 마감하면 매수, 아래로 마감하면 숏 · 24시간 뒤 청산(반대 신호면 더 일찍) · 비용 반영</div>
     <div class="muted">${escHtml(g.since)}부터 ${g.n}건 · 이김 ${g.win} · 누적 ${pct(g.total_pct)} · 최근 7일 ${pct(g.week_pct)} &nbsp;|&nbsp; ${now}</div>
     ${rows ? `<table class="data-table"><thead><tr><th>방향</th><th>들어감 → 나옴</th><th class="num">가격</th><th>이유</th><th class="num">손익</th></tr></thead><tbody>${rows}</tbody></table>` : ""}</div>`;
+}
+
+function oilDailyHtml(o) {
+  if (!o) return "";
+  const pct = (v) => { const n = Number(v) || 0; return `<b class="${n >= 0 ? "pos" : "neg"}">${n > 0 ? "+" : n < 0 ? "-" : "±"}${Math.abs(n).toFixed(1)}%</b>`; };
+  const n = o.now || {};
+  const row = (k, name, rule, wait) => {
+    const b = o[k] || {}, p = b.pos;
+    const st = !p ? wait : p.day ? `보유 ${p.bars}거래일째 (${escHtml(p.day)}부터)${p.pnl_pct != null ? ` · ${pct(p.pnl_pct)}` : ""}` : `${escHtml(p.sig)} 신호 · 다음 종가에 들어감`;
+    const tr = (b.trades || []).map((t) => `${escHtml(t.day)}→${escHtml(t.exit_day)} ${pct(t.ret_pct)}`).join(" · ");
+    return `<tr><td>${name}</td><td class="muted">${rule}</td><td>${st}</td><td class="num">${b.n || 0}건 · 이김 ${b.win || 0} · ${pct(b.total_pct)}${tr ? `<div class="muted">${tr}</div>` : ""}</td></tr>`;
+  };
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🛢 <b>원유 일봉 (매수 = 텔레그램 알림 · 매도 = 참고 알림)</b> — 월물 교체가 반영된 원유 ETF(USO) 종가로 계산 · 비용 반영 · 손절 없음</div>
+    <div class="muted">${escHtml(o.since)}부터 기록 · 마지막 확인 ${escHtml(o.last)} &nbsp;|&nbsp; 200일선 1달 ${pct(n.a)} · 2달 ${pct(n.b)}</div>
+    <table class="data-table"><thead><tr><th></th><th>규칙과 41년 시험</th><th>지금</th><th class="num">기록</th></tr></thead><tbody>
+    ${row("buy", "🔼 매수", "10일선이 40일선 위로 + 200일선 상승(또는 1달 -2%까지, 돌아서는 중) → 60거래일 · 54번 승률 70% · 1번당 +9.1%", `기다리는 중 · 200일선 조건 ${n.rise ? "맞음" : "안 맞음"} · 10일선이 40일선보다 ${pct(n.gap)}`)}
+    ${row("sell", "🔽 매도 ⚠️ 참고", "20일선이 120일선 아래로 + 200일선 미세 하락 → 120일선 위 마감이면 정리 · 13번뿐 · 폭락 때만 크게 범", `기다리는 중 · 200일선 조건 ${n.fall ? "맞음" : "안 맞음"} · 20일선이 120일선보다 ${pct(n.gap2)}`)}
+    </tbody></table></div>`;
 }
 
 function trend4hHtml(t) {
