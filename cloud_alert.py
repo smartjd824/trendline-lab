@@ -20,6 +20,7 @@ from pathlib import Path
 
 from backend.notifier import dispatch_alerts
 from backend.scanner import format_full_alert_report
+from quiet import hold
 
 KST = timezone(timedelta(hours=9))
 SCAN_PATH = Path("docs/data/scanner_AUTO_BEST.json")
@@ -57,8 +58,23 @@ def append_forward_log(scan: dict, session: str) -> int:
     return len(rows)
 
 
+def held_last_night() -> bool:
+    """어제 오후 리포트가 밤 0~7시에 돌아 보내지 않았는지 (기록의 마지막 실행 시각으로 판단)."""
+    if not LOG_PATH.exists():
+        return False
+    with LOG_PATH.open(encoding="utf-8") as f:
+        last = None
+        for last in csv.DictReader(f):
+            pass
+    if not last or last["session"] != "AFTERNOON":
+        return False
+    at = datetime.strptime(last["run_at_kst"], "%Y-%m-%d %H:%M").replace(tzinfo=KST)
+    return at.hour < 7 and datetime.now(KST) - at < timedelta(hours=18)
+
+
 def main() -> None:
     session = os.environ.get("REPORT_SESSION", "AFTERNOON").upper()
+    late = session == "MORNING" and held_last_night()
     scan = json.loads(SCAN_PATH.read_text(encoding="utf-8"))
     print(f"[Session] {session} · 기록 {append_forward_log(scan, session)}줄 → {LOG_PATH}")
 
@@ -68,10 +84,17 @@ def main() -> None:
     if not (tg_token and tg_chat) and not dc_url:
         print("No cloud alert secrets configured — skipping cloud notification.")
         return
+    if hold():
+        print("밤 0~7시라 보내지 않음 (기록만) → 오후 리포트는 아침 리포트에 합쳐 보냄")
+        return
+    if late:
+        session = "AFTERNOON"      # 어젯밤 미룬 한국·종합까지 한 번에 (아침 내용도 모두 들어 있음)
     title, full_text, _, _ = format_full_alert_report(scan, include_near=True, session=session)
     from backend.telegram_brief import build_brief
 
     _, brief_html = build_brief(scan, session)  # 텔레그램은 읽기 쉬운 요약형 (전체 리포트는 웹 대시보드)
+    if late:
+        brief_html = brief_html.replace("오후 리포트 (한국·종합)", "아침 리포트 (어젯밤 미룬 한국·종합까지)", 1)
     cfg = {
         "macos_enabled": False,
         "telegram_enabled": bool(tg_token and tg_chat), "telegram_bot_token": tg_token, "telegram_chat_id": tg_chat,

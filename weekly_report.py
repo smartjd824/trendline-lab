@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 import pandas as pd
 
+from quiet import hold
 from signfmt import mark, pct, pl_pct, pl_usd
 
 KST = timezone(timedelta(hours=9))
@@ -154,6 +155,9 @@ def main() -> None:
     ap.add_argument("--futures-state", default="futures_out/futures/state.json")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
+    if hold() and not a.dry:
+        print("밤 0~7시라 보내지 않음 → 월요일 아침 예비 실행 때 보냄")
+        return
     text = build(Path(a.futures_state))
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if a.dry or not token or not chat:

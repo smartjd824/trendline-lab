@@ -27,7 +27,7 @@ from pathlib import Path
 import httpx
 
 from futures_engine.engine import FUTURES, SLOPE_ALERT_SYMBOLS, analyze_symbol
-from futures_engine import paper
+from futures_engine import key_notice, paper
 from futures_engine.extras import (STRAT_INFO, decrypt, encrypt, fetch_calendar, fmt_event_time, parse_position_cmd, parse_stock_cmd,
                                    position_analysis, position_line, resolve_stock, strat_of_kind, upcoming)
 
@@ -40,6 +40,7 @@ HELP = ("🤖 <b>선물 봇 명령</b>\n"
         "/주식보유 삼성전자 71000 10 65000 — 주식·코인 보유 등록 (이름 또는 코드 · 평균가 · 수량 · [내 손절]) → 아침·오후 리포트에서 평가\n"
         "/주식정리 삼성전자 — 주식 보유 해제 · /주식목록 — 등록한 주식 보기\n"
         "/야간해제 · /오늘밤 · /야간제한 — 00~07시 알림 설정\n"
+        "/키날짜 — 예약 사이트 키가 끝나는 날 보기 · /키교체 — 새 키를 넣은 뒤 날짜 다시 맞추기\n"
         "※ 명령은 매시간 7분 전후 실행 때 처리되어 답장까지 최대 1시간 걸립니다.")
 
 KST = timezone(timedelta(hours=9))
@@ -158,6 +159,10 @@ def read_commands(token: str, chat: str, state: dict, now: datetime) -> list[str
             continue
         if cmd in ("도움", "help", "명령"):
             done.append(HELP)
+            continue
+        kc = key_notice.command(state, cmd, now.date())
+        if kc:
+            done.append(kc)
             continue
         sc = parse_stock_cmd(cmd)
         if sc:
@@ -605,6 +610,9 @@ def main() -> int:
     gold_txt = [gold_line.text(x, gold_price) for x in gold_out if not (x["kind"] == "in" and x["id"] in gold_joined)]
     if gold_txt:
         msgs.append("\n\n".join(gold_txt))
+    key_msg = key_notice.notice(state, now.date()) if night["allowed"] else None
+    if key_msg:
+        msgs.append(key_msg[1])
     # 내 포지션 손절선 도달 (한 번만)
     pos_changed = False
     for s in summaries:
@@ -647,6 +655,8 @@ def main() -> int:
 
     sent_ok = all(send(token, chat, m, args.dry_run) for m in msgs) if msgs else True
     if sent_ok:
+        if key_msg:
+            state["key_notice"] = key_msg[0]
         if gold_out:
             state["paper_gold_line"]["outbox"] = []
         for s, e in new_events:

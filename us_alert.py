@@ -17,6 +17,7 @@ import pandas as pd
 
 from futures_alert import send
 from futures_engine import us_engine as U
+from quiet import hold
 from signfmt import mark
 
 LOG = Path("track/us_signals.csv")
@@ -88,6 +89,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if hold() and not args.dry_run:
+        print("밤 0~7시라 보내지도 기록하지도 않음 → 다음 실행 때 보냄")
+        return 0
     log = load_log()
     data = U.fetch(list(U.INDEX), "10y") | U.fetch(["QQQ", *U.STOCKS], "3y")
     missing = [s for s in ["QQQ", *U.INDEX, *U.STOCKS] if s not in data]

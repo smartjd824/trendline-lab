@@ -19,6 +19,7 @@ import pandas as pd
 
 from futures_alert import send
 from futures_engine import long_engine as L
+from quiet import hold
 from signfmt import mark
 
 LOG = Path("track/long_signals.csv")
@@ -131,6 +132,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if hold() and not args.dry_run:
+        print("밤 0~7시라 보내지도 기록하지도 않음 → 다음 실행 때 보냄")
+        return 0
     log, listing = load_log(), L.stock_list()
     first_run = log.empty
     found, outs, dips, dip_outs, day, failed = {}, [], [], [], "", []

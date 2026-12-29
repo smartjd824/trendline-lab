@@ -4,10 +4,17 @@ on:
   schedule:
     # 일요일 20:13 KST (= 11:13 UTC) 예약 — 붐비면 조금 늦게 도착할 수 있음
     - cron: "13 11 * * 0"
+    # 월요일 07:13 KST 예비: 일요일 실행이 밤 0~7시로 밀려 보내지 않았거나 아예 빠졌을 때만 보냄
+    - cron: "13 22 * * 0"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read   # 일요일에 이미 보냈는지 확인
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
 
 jobs:
   weekly:
@@ -17,6 +24,17 @@ jobs:
     steps:
       - name: 저장소 내려받기
         uses: actions/checkout@v4
+
+      - name: 이번 주에 이미 보냈는지 확인
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 최근 40시간 안에 낮·저녁(07:00~23:45 KST)에 시작해 성공한 예약 실행 = 이미 보낸 것
+          N=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow weekly_report.yml --event schedule --limit 10 --json databaseId,conclusion,createdAt \
+            --jq "[.[] | (.createdAt|fromdateiso8601) as \$t | ((\$t + 32400) % 86400) as \$k | select(.databaseId != $GITHUB_RUN_ID and .conclusion == \"success\" and \$t > (now - 144000) and \$k >= 25200 and \$k < 85500)] | length" || echo 0)
+          echo "이미 보낸 실행: $N"
+          if [ "${N:-0}" -gt 0 ]; then echo "SKIP=1" >> "$GITHUB_ENV"; fi
 
       - name: 선물 가상 매매 기록 가져오기 (futures-data 브랜치)
         run: |
@@ -34,6 +52,7 @@ jobs:
         run: uv sync
 
       - name: 주간 성적표 텔레그램 발송
+        if: env.SKIP != '1'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
