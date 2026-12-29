@@ -14,6 +14,7 @@
    매도: 종가가 20일선 위로 회복하거나 산 날부터 20거래일째 마감 → 다음 날 시가. 손절 없음
    근거(다음 날 시가 매수, 왕복 비용 0.5% 뺌): 2020~2026 444번 승률 66% 거래당 +5.2%, 가장 나쁜 거래 −40% (2005~ −57%)
    장기 상승 신호 14칸 + 과매도 6칸으로 나눈 계좌가 장기 상승만 20칸보다 나았음 (연 18.0%/낙폭 −39% vs 16.6%/−46%)
+200일선 상태(알림에 표시만, 신호를 거르지는 않음): 20일 동안 200일선이 1% 넘게 오름=상승 · 1% 넘게 내림=하락 · 그 사이=평평 (research_recheck, 2005~2026)
 종목 목록: krx_list.csv (새로 상장한 종목은 목록을 다시 만들어야 들어옴)
 """
 
@@ -163,6 +164,13 @@ def dips(p: dict[str, pd.DataFrame], rank: pd.DataFrame) -> dict[str, pd.DataFra
             if i - last > DIP_GAP:
                 event[i, j], last = True, i
     return dict(event=pd.DataFrame(event, c.index, c.columns), dev=f / ma - 1, rsi=rsi)
+
+
+def trend200(p: dict[str, pd.DataFrame], sym: str, date: str) -> str | None:
+    """그날 200일선 상태: up(상승) · flat(평평) · down(하락). 자료가 모자라면 None."""
+    ma = p["close"][sym].ffill().rolling(200).mean()
+    chg = (ma / ma.shift(20) - 1).get(date, np.nan) * 100
+    return None if not np.isfinite(chg) else "up" if chg > 1 else "down" if chg < -1 else "flat"
 
 
 def dip_exit(p: dict[str, pd.DataFrame], sym: str, date: str) -> tuple[str, str] | None:

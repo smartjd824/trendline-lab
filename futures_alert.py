@@ -84,8 +84,14 @@ MUTED_PREFIX = ("S_", "M_", "T_")
 QUIET_BUY_IN_DOWN = ("R_BUY", "R_BUY_NEAR", "B_BUY", "B_BUY_NEAR", "B_ADD", "L_BUY", "L_BUY_NEAR")
 
 
+# 📐 주식 노란 선: 코스피 ⭐·⭐⭐만 알림 (2026-12-29 다시 검증: 나머지는 시장 평균과 차이가 거의 없음 — research_recheck)
+#   매수·매도 모두 같은 기준. 가상 매매·사이트 기록은 모두 계속
+
+
 def is_muted(e: dict, s: dict, positions: dict) -> bool:
     k = e["kind"]
+    if k.startswith("K_"):
+        return not e.get("star")
     off = k.startswith(MUTED_PREFIX) or not (len(k) > 1 and k[1] == "_")
     if not off:
         return False
@@ -294,7 +300,7 @@ def fmt_event(s: dict, e: dict, positions: dict | None = None, econ: list | None
                 "BTC 상승장이면 사다리로 끝까지, 하락장이면 +2 ATR에서 1/3 챙기고 본전 손절 · 안 본 2019~2022 검증: 비트코인 +814%·리플 +224%)")
     if e["kind"].startswith("K_"):
         txt += ("\n   📈📐 주식 노란 선 전략 (1시간봉 · 고점 3번+ 닿은 선 돌파 + 일봉 큰 흐름 상승 + 정배열 5>25>75 · 사다리 매도 · "
-                "그 당시 거래대금 상위 150 · 2년: 코스피 1회 +1.9% · 미국 +0.9%, 승률 38%) — 참고 알림 · 운영 기록 중")
+                "코스피 ⭐ 신호만 알림: 192번 승률 45% · 1회 +4.8% · 시장보다 +2.9%) — 참고 알림 · 운영 기록 중")
         if e.get("star2"):
             txt += ("\n   ⭐⭐ <b>강한 돌파 + 시장 좋음</b> (RSI 66↑ · 1년 고점 18% 안 · 60선보다 2.8 ATR 위 + 코스피 20일 +3% 또는 일봉 60선 상승 전환) · "
                     "코스피 그 당시 상위 150 시험: 1회 +5.8% (나머지 +0.3%)")

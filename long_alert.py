@@ -26,11 +26,29 @@ LOG = Path("track/long_signals.csv")
 COLS = ["date", "market", "code", "name", "kind", "price", "sell_date", "ret_pct"]
 DIP_SHOW = 10         # 메시지에 이름을 보여 줄 과매도 종목 수 (기록은 모두 남김)
 CATCH_UP = 3          # 실행을 건너뛴 날이 있으면 최근 3거래일까지 챙김
+# 200일선 상태별 과거 성적 (코스피 2005~2026, 비용 뺌, research_recheck): (승률 %, 1번당 평균 %, 시장보다 %)
+TREND = {"up": "200일선 상승", "flat": "200일선 평평", "down": "200일선 하락"}
+TREND_STAT = {"stable": {"flat": (34, 5.7, 2.2), "up": (47, 16.0, 7.4)},
+              "big": {"flat": (44, 18.6, 12.0), "up": (39, 8.8, 5.4)},
+              "dip": {"down": (68, 6.8, 2.0), "flat": (64, 4.5, -0.6), "up": (72, 6.8, 3.6)}}
 KIND = {"stable": "🟢 안정형", "big": "🔥 대박형", "dip": "📉 과매도 우량주"}
 
 
 def load_log() -> pd.DataFrame:
     return pd.read_csv(LOG, dtype={"code": str, "sell_date": str}) if LOG.exists() else pd.DataFrame(columns=COLS)
+
+
+def trend_line(r: dict) -> str:
+    """종목 밑에 붙이는 200일선 상태 한 줄. 코스닥은 확인한 숫자가 없어 상태만."""
+    t = r.get("trend")
+    if not t:
+        return ""
+    stat = TREND_STAT[r["kind"]].get(t) if r["market"] == "KOSPI" else None
+    if not stat:
+        return f"\n   └ {TREND[t]}"
+    win, avg, over = stat
+    face = "👍" if over >= 3 else "➖" if over >= 1 else "⚠️"
+    return f"\n   └ {TREND[t]} {face} 과거 이 상태: 승률 {win}% · 1번당 {avg:+.1f}% (시장보다 {over:+.1f}%)"
 
 
 def new_rows(raw: dict, p: dict, s: dict, mkt: str, names: dict, log: pd.DataFrame, days: list[str]) -> list[dict]:
@@ -42,7 +60,7 @@ def new_rows(raw: dict, p: dict, s: dict, mkt: str, names: dict, log: pd.DataFra
             if (day, code) in done:
                 continue
             rows.append(dict(date=day, market=mkt, code=code, name=names[sym], kind="stable" if s["stable"].at[day, sym] else "big",
-                             price=round(float(raw["close"].at[day, sym])), atr=float(s["atr"].at[day, sym]) * 100))
+                             price=round(float(raw["close"].at[day, sym])), atr=float(s["atr"].at[day, sym]) * 100, trend=L.trend200(p, sym, day)))
     return rows
 
 
@@ -59,7 +77,7 @@ def dip_rows(raw: dict, p: dict, rank: pd.DataFrame, names: dict, log: pd.DataFr
                 continue
             held.add(code)
             rows.append(dict(date=day, market="KOSPI", code=code, name=names[sym], kind="dip", price=round(float(raw["close"].at[day, sym])),
-                             dev=float(q["dev"].at[day, sym]) * 100, rsi=float(q["rsi"].at[day, sym])))
+                             dev=float(q["dev"].at[day, sym]) * 100, rsi=float(q["rsi"].at[day, sym]), trend=L.trend200(p, sym, day)))
     return sorted(rows, key=lambda r: r["dev"])
 
 
@@ -95,9 +113,9 @@ def message(day: str, buys: list[dict], watch: list[dict], outs: list[dict], dip
     def late_mark(r: dict) -> str:
         return f" · ⏰ {r['date'][5:]} 신호(늦게 도착)" if r["date"] != day else ""
 
-    def line(r: dict) -> str:
+    def line(r: dict, tail: str = "") -> str:
         late = late_mark(r)
-        return f"• <b>{html.escape(r['name'])}</b> ({r['code']}) {r['price']:,}원 · 하루 움직임 {r['atr']:.1f}%{late}"
+        return f"• <b>{html.escape(r['name'])}</b> ({r['code']}) {r['price']:,}원 · 하루 움직임 {r['atr']:.1f}%{late}{tail}{trend_line(r)}"
 
     title = "📈 <b>장기 상승 알림</b>" if buys or watch or outs else "📉 <b>과매도 우량주 알림</b>"
     parts = [f"{title} · {day[5:]} 종가 기준"]
@@ -111,7 +129,7 @@ def message(day: str, buys: list[dict], watch: list[dict], outs: list[dict], dip
                      "⚠️ 절반 넘게 손해로 끝나고, 크게 오른 몇 종목이 수익을 만드는 방식이에요")
     if dips:
         parts.append(f"<b>{KIND['dip']} 매수 신호</b> (코스피 거래대금 100위 안)\n<i>짧은 기간에 너무 많이 빠진 큰 종목 · 시험(2020~) 승률 66%, 평균 +5.2%</i>\n" + "\n".join(
-            f"• <b>{html.escape(r['name'])}</b> ({r['code']}) {r['price']:,}원 · 20일선보다 {r['dev']:.0f}% · RSI {r['rsi']:.0f}{late_mark(r)}" for r in dips[:DIP_SHOW])
+            f"• <b>{html.escape(r['name'])}</b> ({r['code']}) {r['price']:,}원 · 20일선보다 {r['dev']:.0f}% · RSI {r['rsi']:.0f}{late_mark(r)}{trend_line(r)}" for r in dips[:DIP_SHOW])
             + (f"\n…그 밖에 {len(dips) - DIP_SHOW}종목 (덜 빠진 종목)" if len(dips) > DIP_SHOW else "")
             + "\n\n👉 다음 날 시가 매수 · 한 종목에 투자금의 1/20 이하, 한꺼번에 최대 6종목 (위에 있는 것부터)\n"
               "👉 매도: 20일선을 회복하거나 20거래일이 지나면 다시 알려 드려요\n"
@@ -124,7 +142,7 @@ def message(day: str, buys: list[dict], watch: list[dict], outs: list[dict], dip
             f"• <b>{html.escape(r['name'])}</b> ({r['code']}) {r['bought'][5:]} 신호 뒤 {mark(r['ret'], 1)} {r['ret']:+.1f}%" for r in outs))
     if watch:
         parts.append("👀 <b>코스닥 지켜볼 종목</b> (매수 신호 아님)\n<i>시험 승률 38%로 낮아 참고만 · 매도 알림 없음</i>\n"
-                     + "\n".join(line(r) + f" · {KIND[r['kind']]}" for r in watch))
+                     + "\n".join(line(r, f" · {KIND[r['kind']]}") for r in watch))
     return "\n\n".join(parts)
 
 

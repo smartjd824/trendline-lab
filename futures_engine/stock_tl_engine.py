@@ -7,6 +7,8 @@
       496번 승률 38% · 1회 +1.9% (앞 1년 +1.0 · 뒤 1년 +2.8) · 미국(S&P500 등 523 중 그 당시 상위 150, research_us_1h_star) 319번 1회 +0.9% (앞·뒤 모두 +0.9)
       ⭐는 미국·코스닥·선물·코인에선 효과가 없거나 엇갈려 코스피에만 표시 (research_us_1h_star · research_krx_1h_star · research_futures_star · research_coin_star)
       예전 숫자(코스피 +3.4%)는 지금 거래대금 상위로 고른 종목이라 부풀려졌던 값
+텔레그램은 코스피 ⭐·⭐⭐만 (2026-12-29, research_recheck): ⭐ 192번 1회 +4.8% · 시장보다 +2.9%
+      ⭐ 없는 코스피·미국은 시장 평균과 차이가 거의 없어(+0.6% · +0.2%) 알림을 끄고 사이트 기록만 남김
 비용: 미국 한쪽 0.1% · 한국 0.25% (사이트 매매 비용)
 ⭐ 강한 돌파 (코스피만) — research_kospi_star: 앞 1년으로 기준을 정하고 뒤 1년으로 확인
    1시간봉 RSI14 > 66 & 1년 고점에서 18% 안(일봉, 전날) & 종가가 1시간봉 60선보다 2.8 ATR 이상 위
@@ -145,13 +147,14 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame,
                              f"→ 다음 봉 시가 매수 (사다리 10→30→60선 매도 · 비상 손절 {c[i] - STOP_ATR * atr[i]:,.{dec}f})", c[i], star=star, star2=star2)
             continue
         p = pos
+        own = dict(star=p["star"], star2=p["star2"], entry_ts=p["entry_ts"])      # 매도 알림도 ⭐로 산 것인지 알 수 있게
         if pend_sell:
             p["exit"], p["xi"] = o[i], i
             pend_sell = False
         elif (i > p["ei"] and o[i] <= p["stop"]) or l[i] <= p["stop"]:
             px = o[i] if (i > p["ei"] and o[i] <= p["stop"]) else p["stop"]
             p["exit"], p["xi"] = px, i
-            ev(i, "STOP", f"비상 손절선({p['stop']:,.{dec}f}) 도달 → 정리", px)
+            ev(i, "STOP", f"비상 손절선({p['stop']:,.{dec}f}) 도달 → 정리", px, **own)
         else:
             st = 0
             while st + 1 < len(lines) and lines[st][i] >= lines[st + 1][i]:
@@ -160,11 +163,11 @@ def analyze(sym: str, name: str, mkt: str, hdf: pd.DataFrame, ddf: pd.DataFrame,
             ln = lines[p["stage"]][i]
             if np.isfinite(ln) and c[i] < ln:
                 pend_sell = True
-                ev(i, "SELL", f"종가가 사다리 매도선({LADDER[p['stage']]}선 {ln:,.{dec}f}) 아래 → 다음 봉 시가 매도", c[i])
+                ev(i, "SELL", f"종가가 사다리 매도선({LADDER[p['stage']]}선 {ln:,.{dec}f}) 아래 → 다음 봉 시가 매도", c[i], **own)
             else:
                 nr = np.isfinite(ln) and (c[i] - ln) / atr[i] <= 0.3 and c[i] < pc[i]
                 if nr and not was_near:
-                    ev(i, "SELL_NEAR", f"가격이 사다리 매도선({LADDER[p['stage']]}선 {ln:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도", c[i])
+                    ev(i, "SELL_NEAR", f"가격이 사다리 매도선({LADDER[p['stage']]}선 {ln:,.{dec}f}) 바로 위까지 내려옴 → 아래로 마감하면 매도", c[i], **own)
                 was_near = bool(nr)
         if "exit" in p:
             trades.append(dict(entry_ts=p["entry_ts"], exit_ts=int(ts[p["xi"]]), entry=p["entry"], exit=p["exit"],
