@@ -449,6 +449,15 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"코인 정배열: {exc}")
 
+    # 🧭 금 + 코인 4시간봉 양방향 — 모의 기록만 (알림 없음)
+    trend4h_sum = None
+    try:
+        from futures_engine import trend4h
+        errors += trend4h.update(state)
+        trend4h_sum = trend4h.summary(state)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"4시간봉 양방향: {exc}")
+
     # 📈📐 주식 노란 선 전략 (미국 29 · 코스피 29, 야후 1시간봉) — 실패해도 선물·코인 알림은 그대로
     stocks = []
     try:
@@ -655,7 +664,7 @@ def main() -> int:
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
-                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma,
+                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma, trend4h=trend4h_sum,
                   stocks=stocks, stock_summary=stock_summary, kosdaq=kosdaq, kosdaq_summary=kosdaq_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",

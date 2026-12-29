@@ -3,6 +3,7 @@
 
   1. 순환 모의 포트폴리오: 시장별 후보 규칙의 '이번 주' 수익과 '규칙 고정 후' 순위  (track/forward_log.csv)
   2. 선물 가상 매매: 전략별 이번 주 확정 손익·건수와 누적                          (futures-data 브랜치 futures/state.json)
+  3. 금+코인 4시간봉 양방향 모의 기록                                           (같은 state.json)
 
 사용: python weekly_report.py [--futures-state futures_out/futures/state.json] [--dry]
 """
@@ -103,6 +104,22 @@ def futures_section(state_path: Path, now: datetime) -> list[str]:
     return L
 
 
+def trend4h_section(state_path: Path) -> list[str]:
+    """🧭 금 + 코인 4시간봉 양방향 모의 기록."""
+    if not state_path.exists():
+        return []
+    from futures_engine import trend4h
+    t = trend4h.summary(json.loads(state_path.read_text(encoding="utf-8")))
+    if not t:
+        return []
+    L = ["", "<b>🧭 금+코인 4시간봉 양방향</b> <i>(모의 기록)</i>",
+         f"이번 주 {pl_pct(t['week_pct'], 2)} · 누적 {pl_pct(t['total_pct'], 2)} · 가장 크게 준 때 {pct(t['dd_pct'], 2)} <i>({t['since'][:10]}부터)</i>"]
+    for a in t["assets"]:
+        side = "롱" if a["size_pct"] > 0 else "숏" if a["size_pct"] < 0 else "쉼"
+        L.append(f"   {a['icon']} {html.escape(a['name'])}: {side} {abs(a['size_pct']):.0f}% · 누적 {pl_pct(a['pnl_pct'], 2)}")
+    return L
+
+
 def build(state_path: Path) -> str:
     now = datetime.now(KST)
     wd = "월화수목금토일"[now.weekday()]
@@ -111,6 +128,7 @@ def build(state_path: Path) -> str:
     L += rotation_section(now)
     L.append("<b>📈 선물 가상 매매</b>")
     L += futures_section(state_path, now)
+    L += trend4h_section(state_path)
     L += ["", f'🔗 <a href="{SITE_URL}">자세히 보기</a>', "<i>※ 모의 투자 기록이며 투자 권유가 아닙니다.</i>"]
     return "\n".join(L)
 
