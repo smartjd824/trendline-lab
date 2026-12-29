@@ -80,6 +80,9 @@ KIND_ICON = {"BUY": "🟢 매수 신호", "BUY_NEAR": "🟩 매수 임박", "HAL
 # 알림에서 끈 전략 (가상 매매·운영 기록은 계속) — 2026-12-23 정리: 근거 약함·참고용·다른 전략과 겹침
 #   기울기(앞글자 없음) · 🔻 숏(S_) · 📐 주요 노란 선 참고(M_) · 🌊 큰 추세 참고(T_) — 내가 산 전략의 신호는 그대로 보냄
 MUTED_PREFIX = ("S_", "M_", "T_")
+# 종목별로 끈 알림 (전략 앞글자, 종목) — 2026-12-29 전체 다시 시험 (research_fut_audit3 · 3b): 큰 거래 2개를 빼면 손해이거나 거래가 너무 적거나, 다른 전략과 겹침
+#   120선 회복 나스닥·원유, 일봉 추세선 원유, 1시간봉 추세선 나스닥(큰 거래 2개를 빼면 손해, 원유는 빼도 +0.4R라 남김) / 금 사다리는 금 120선 회복과 달마다 거의 같이 움직임(0.88)
+MUTED_PAIRS = {("R", "NQ"), ("R", "CL"), ("Z", "CL"), ("Y", "NQ"), ("L", "GC")}
 # 큰 흐름 하락(일봉 50일선 < 200일선)이면 매수 알림을 '참고 한 줄'로만 (25년 시험: 하락 흐름에선 쉬는 편이 나음)
 QUIET_BUY_IN_DOWN = ("R_BUY", "R_BUY_NEAR", "B_BUY", "B_BUY_NEAR", "B_ADD", "L_BUY", "L_BUY_NEAR")
 
@@ -92,7 +95,7 @@ def is_muted(e: dict, s: dict, positions: dict) -> bool:
     k = e["kind"]
     if k.startswith("K_"):
         return not e.get("star")
-    off = k.startswith(MUTED_PREFIX) or not (len(k) > 1 and k[1] == "_")
+    off = k.startswith(MUTED_PREFIX) or not (len(k) > 1 and k[1] == "_") or (k[0], s.get("code")) in MUTED_PAIRS
     if not off:
         return False
     pos = (positions or {}).get(s.get("code"))
@@ -421,7 +424,7 @@ def main() -> int:
         gold_price = s["price"]
         try:
             from futures_engine import gold_line
-            gold_line.update(state, feed)
+            gold_line.update(state, feed, rest=(s.get("regime") or {}).get("up") is False)
             gold_sum = gold_line.summary(state, gold_price)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"금 노란선: {exc}")

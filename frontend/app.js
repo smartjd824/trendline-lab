@@ -2869,7 +2869,7 @@ function goldLineHtml(g) {
   const p = g.pos;
   const now = p ? `지금 ${side(p.side)} ${Number(p.entry).toLocaleString()} (${escHtml(p.entry_kst)})${p.pnl_pct != null ? ` · ${pct(p.pnl_pct)}` : ""} · 청산 예정 ${escHtml(p.due_kst)}` : "지금 쉬는 중";
   const rows = (g.trades || []).map((t) => `<tr><td>${side(t.side)}</td><td class="muted">${escHtml(t.entry_kst)} → ${escHtml(t.exit_kst)}</td><td class="num">${Number(t.entry).toLocaleString()} → ${Number(t.exit).toLocaleString()}</td><td class="muted">${escHtml(t.why)}</td><td class="num">${pct(t.ret_pct)}</td></tr>`).join("");
-  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🥇 <b>금 노란선 돌파 (1시간봉 · 양방향 · 텔레그램 알림)</b> — 3번 이상 닿은 노란선 위로 마감하면 매수, 아래로 마감하면 숏 · 24시간 뒤 청산(반대 신호면 더 일찍) · 비용 반영</div>
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🥇 <b>금 노란선 돌파 (1시간봉 · 양방향 · ${g.rest ? "😴 큰 흐름 하락이라 텔레그램은 쉬고 기록만" : "텔레그램 알림"})</b> — 3번 이상 닿은 노란선 위로 마감하면 매수, 아래로 마감하면 숏 · 24시간 뒤 청산(반대 신호면 더 일찍) · 비용 반영</div>
     <div class="muted">${escHtml(g.since)}부터 ${g.n}건 · 이김 ${g.win} · 누적 ${pct(g.total_pct)} · 최근 7일 ${pct(g.week_pct)} &nbsp;|&nbsp; ${now}</div>
     ${rows ? `<table class="data-table"><thead><tr><th>방향</th><th>들어감 → 나옴</th><th class="num">가격</th><th>이유</th><th class="num">손익</th></tr></thead><tbody>${rows}</tbody></table>` : ""}</div>`;
 }
