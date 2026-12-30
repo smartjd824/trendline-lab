@@ -359,6 +359,7 @@ body {
   cursor: pointer;
 }
 
+.seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .seg-btn.active {
   background: #2962ff;
   color: #fff;

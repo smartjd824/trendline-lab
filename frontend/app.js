@@ -2736,7 +2736,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // ==================== 선물 탭 (깃허브 액션이 매시간 futures-data 브랜치에 올린 자료) ====================
-const fut = { data: null, sel: "NQ", iv: "60m", days: 30, charts: {}, chart: null, timer: null, lastTime: 0 };
+const fut = { data: null, sel: "NQ", iv: "60m", days: 30, charts: {}, long: {}, chart: null, timer: null, lastTime: 0 };
 
 function futDataBase() {
   let owner = "smartjd824", repo = "trendline-lab";
@@ -2757,8 +2757,9 @@ async function futFetch(name) {
 
 async function loadFutures(force = false) {
   try {
+    const before = fut.data && fut.data.updated_kst;
     if (force || !fut.data) fut.data = await futFetch("latest.json");
-    if (force) fut.charts = {};
+    if (force && fut.data.updated_kst !== before) { fut.charts = {}; fut.long = {}; }   // 새 자료가 있을 때만 다시 받음
     if (force || !fut.cross) fut.cross = await fetch(`${futDataBase().replace("futures-data/futures", "main/track")}/cross_paper.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     renderFutHeader();
     renderFutCards();
@@ -3060,14 +3061,62 @@ function renderFutPositions() {
   }));
 }
 
+const FUT_IV = { "60m": "1시간봉", "15m": "15분봉", "5m": "5분봉" };
+
+// 긴 기간 파일(열별 숫자 목록) → 차트 자료. 이동평균선은 여기서 계산
+function futUnpack(x) {
+  const candles = x.t.map((time, i) => ({ time, open: x.o[i], high: x.h[i], low: x.l[i], close: x.c[i] }));
+  const ma = (n) => {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < x.c.length; i++) {
+      sum += x.c[i];
+      if (i >= n) sum -= x.c[i - n];
+      if (i >= n - 1) out.push({ time: x.t[i], value: sum / n });
+    }
+    return out;
+  };
+  return { candles, ma20: ma(20), ma60: ma(60), ma200: ma(200), trendlines: x.trendlines, markers: x.markers };
+}
+
+// 최근 자료로 충분하면 그대로, 긴 기간이나 5분봉이면 긴 파일을 받아서 그림
+async function futShowChart(it) {
+  const code = it.code, iv = fut.iv, span = (it.chart_days || {})[iv];
+  const label = `${it.icon} ${it.name} (${it.symbol}) · ${FUT_IV[iv]}`;
+  $("futIntervalGroup").querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.iv === iv));
+  $("futRangeGroup").querySelectorAll(".seg-btn").forEach((x) => {
+    const d = Number(x.dataset.days);
+    x.disabled = !!(d && span && d > span + 7);
+    x.title = x.disabled ? `${FUT_IV[iv]} 자료는 지금 약 ${span}일치입니다 (매시간 쌓이는 중)` : "";
+    x.classList.toggle("active", d === fut.days);
+  });
+  const short = fut.charts[code][iv];
+  const cs = short ? short.candles : [];
+  const have = cs.length ? (cs[cs.length - 1].time - cs[0].time) / 86400 : 0;
+  const key = `${code}_${iv}`;
+  let cd = short, note = "";
+  if (!short || !fut.days || fut.days > have) {
+    if (!fut.long[key]) {
+      $("futChartTitle").textContent = `${label} · 긴 기간 불러오는 중…`;
+      let got = null;
+      try { got = futUnpack(await futFetch(`long_${key}.json`)); } catch (e) { console.warn(e); }
+      if (got) fut.long[key] = got;
+      if (fut.sel !== code || fut.iv !== iv) return;      // 받는 사이 다른 차트를 고름
+    }
+    if (fut.long[key]) cd = fut.long[key];
+    else note = short ? " · 긴 기간 자료를 받지 못해 최근만 표시" : " · 자료 준비 중 (다음 매시간 갱신 뒤 표시)";
+  }
+  $("futChartTitle").textContent = label + note;
+  drawFutChart(cd || { candles: [] });
+}
+
 async function renderFutDetail() {
   const it = (fut.data.items || []).find((x) => x.code === fut.sel) || (fut.data.items || [])[0];
   if (!it) return;
   fut.sel = it.code;
-  $("futChartTitle").textContent = `${it.icon} ${it.name} (${it.symbol}) · ${fut.iv === "60m" ? "1시간봉" : "15분봉"}`;
   $("futSymGroup").querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.code === it.code));
   if (!fut.charts[it.code]) fut.charts[it.code] = await futFetch(`chart_${it.code}.json`);
-  drawFutChart(fut.charts[it.code][fut.iv] || fut.charts[it.code]["60m"]);
+  await futShowChart(it);
 
   const st = it.state || {};
   const rows = [];
@@ -3154,7 +3203,7 @@ function drawFutChart(cd) {
     grid: { vertLines: { color: "rgba(38,49,68,0.45)", style: 2 }, horzLines: { color: "rgba(38,49,68,0.45)", style: 2 } },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     rightPriceScale: { borderColor: "#222c3c" },
-    timeScale: { borderColor: "#222c3c", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+    timeScale: { borderColor: "#222c3c", timeVisible: true, secondsVisible: false, rightOffset: 6, minBarSpacing: 0.01 },
     autoSize: true,
   });
   const cs = fut.chart.addCandlestickSeries({ upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350" });
@@ -3167,7 +3216,14 @@ function drawFutChart(cd) {
   line(cd.ma60, "#ff9800", 1);
   line(cd.ma200, "#00897b");
   (cd.trendlines || []).forEach((t) => line(t.points, t.color, t.width || 2, !!t.dashed));
-  if ((cd.markers || []).length) cs.setMarkers(cd.markers);
+  // 신호 표시는 100일 안쪽으로 볼 때만 (넓게 보면 글자가 겹쳐 가격을 가림)
+  if ((cd.markers || []).length) {
+    let on = null;
+    fut.chart.timeScale().subscribeVisibleTimeRangeChange((r) => {
+      const want = !!r && r.to - r.from <= 100 * 86400;
+      if (want !== on) { on = want; cs.setMarkers(want ? cd.markers : []); fut.marksOn = want; }
+    });
+  }
   attachDrawings(`FUT_${fut.sel}_${fut.iv}`, cd.candles || [], cs, {
     chart: fut.chart, bar: $("futDrawBar"), container: el, log: false, kind: "futures", redraw: () => drawFutChart(cd),
   });
@@ -3180,7 +3236,7 @@ function drawFutChart(cd) {
   setTimeout(futApplyRange, 600);
 }
 
-// 보이는 기간: 1주 / 1달 / 전체
+// 보이는 기간: 1주 ~ 1년 / 전체
 function futApplyRange() {
   if (!fut.chart || !fut.lastTime) return;
   const ts = fut.chart.timeScale();
@@ -3229,9 +3285,9 @@ function setupFutures() {
   $("futRangeGroup").addEventListener("click", (e) => {
     const b = e.target.closest(".seg-btn");
     if (!b) return;
-    $("futRangeGroup").querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x === b));
     fut.days = Number(b.dataset.days);
-    futApplyRange();
+    const it = fut.data && (fut.data.items || []).find((x) => x.code === fut.sel);
+    if (it && fut.charts[it.code]) futShowChart(it);
   });
   document.addEventListener("keydown", (e) => {
     const tag = (e.target.tagName || "").toLowerCase();
@@ -3248,8 +3304,10 @@ function setupFutures() {
   $("futIntervalGroup").addEventListener("click", (e) => {
     const b = e.target.closest(".seg-btn");
     if (!b) return;
-    $("futIntervalGroup").querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x === b));
     fut.iv = b.dataset.iv;
+    const span = (((fut.data && fut.data.items) || []).find((x) => x.code === fut.sel)?.chart_days || {})[fut.iv];
+    if (fut.iv === "5m") fut.days = 7;      // 5분봉은 1주부터 보여 줌
+    else if (span && fut.days > span + 7) fut.days = 0;
     renderFutDetail();
   });
 }

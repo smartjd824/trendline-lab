@@ -398,6 +398,8 @@ def main() -> int:
             continue
         rolls_all[spec["symbol"]] = [r for r in rolls if r.get("method") == "exact"]
         summaries.append(summ)
+        for iv, x in charts.pop("long", {}).items():      # 긴 기간 차트는 파일을 따로 (화면에서 필요할 때만 받음)
+            (out / f"long_{spec['code']}_{iv}.json").write_text(json.dumps(x, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         (out / f"chart_{spec['code']}.json").write_text(json.dumps(charts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         # 전략별 중복 방지 기준점 (기울기 = 종목 기호, 사다리 = '종목|ladder')
         slope_evs = [e for e in events if not e.get("strategy")] if spec["symbol"] in SLOPE_ALERT_SYMBOLS else []

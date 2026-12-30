@@ -1344,6 +1344,23 @@ def chart_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, mon
     return out
 
 
+LONG_5M_BARS = 40000      # 긴 차트 5분봉 최대 개수 (약 7달)
+
+
+def resample_bars(df: pd.DataFrame, seconds: int) -> pd.DataFrame:
+    """짧은 봉을 묶어 긴 봉으로 (5분봉 → 15분봉)"""
+    g = df.assign(ts_utc=df["ts_utc"] // seconds * seconds).groupby("ts_utc", sort=True)
+    return g.agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"), volume=("volume", "sum")).reset_index()
+
+
+def long_payload(df: pd.DataFrame, events: list[dict], bars: int, dec: int, month_bars: int) -> dict[str, Any]:
+    """긴 기간 차트: 용량을 줄이려고 봉을 열별 숫자 목록으로 (이동평균선은 화면에서 계산)"""
+    cp = chart_payload(df, events, bars, dec, month_bars=month_bars)
+    cs = cp["candles"]
+    return dict(t=[c["time"] for c in cs], **{k[0]: [c[k] for c in cs] for k in ("open", "high", "low", "close")},
+                trendlines=cp["trendlines"], markers=cp["markers"])
+
+
 def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dict, dict, list[dict], list[dict]]:
     sym = spec["symbol"]
     safe = sym.replace("=", "_")
@@ -1379,9 +1396,12 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     mtl["events"] = [e for e in mtl["events"] if not (e["kind"] == "M_UP" and e["ts"] in tlh["buy_ts"])]
     extra_events = (lad["events"] if lad else []) + (rec["events"] if rec else [])
     # 1분봉·5분봉 수집 (나중에 진입 타점 연구용, 월물 보정 전 원래 가격, 압축 저장)
+    raw5 = pd.DataFrame()
     for iv, per, lim in (("1m", "7d", 250000), ("5m", "60d", 80000)):
         try:
-            merge_store(store / "continuous" / f"{safe}_{iv}.csv.gz", yahoo_history(sym, per, iv), lim)
+            got = merge_store(store / "continuous" / f"{safe}_{iv}.csv.gz", yahoo_history(sym, per, iv), lim)
+            if iv == "5m":
+                raw5 = got
         except Exception:
             pass
     raw15 = yahoo_history(sym, "60d", "15m")
@@ -1427,20 +1447,32 @@ def analyze_symbol(spec: dict, store: Path, prev_rolls: list[dict]) -> tuple[dic
     # 주요 추세선 (노란 선): 시작 꼭지/바닥 → 다음 봉 위치까지
     c60 = df60[df60["complete"]].reset_index(drop=True)
     t_kst = (c60["ts_utc"] + KST_OFFSET).astype(int).to_numpy()
-    first_shown = int(charts["60m"]["candles"][0]["time"]) if charts["60m"]["candles"] else 0
-    for key, label, color, dashed in (("down", "주요 하락 추세선", "#ffd600", False), ("up", "주요 상승 추세선", "#fff59d", True)):
-        ln = mtl["lines"].get(key)
-        if not ln:
-            continue
-        a, sl = ln["anchor_i"], ln["slope"]
-        i0 = a if t_kst[a] >= first_shown else int(np.searchsorted(t_kst, first_shown))
-        v0 = ln["anchor_val"] + sl * (i0 - a)
-        last_i = len(t_kst) - 1
-        charts["60m"]["trendlines"].append(dict(label=f"{label} (닿음 {ln['touches']})", color=color, width=3, dashed=dashed,
-                                                points=[dict(time=int(t_kst[i0]), value=round(float(v0), spec["decimals"] + 1)),
-                                                        dict(time=int(t_kst[last_i]), value=round(float(ln["anchor_val"] + sl * (last_i - a)), spec["decimals"] + 1))]))   # 약 7주, 최장기선=1달(약 480봉)
+    long = {"60m": long_payload(df60, res["events"] + extra_events, len(df60), spec["decimals"], 480)}
+    for lines, first_shown in ((charts["60m"]["trendlines"], charts["60m"]["candles"][0]["time"]), (long["60m"]["trendlines"], long["60m"]["t"][0])):
+        for key, label, color, dashed in (("down", "주요 하락 추세선", "#ffd600", False), ("up", "주요 상승 추세선", "#fff59d", True)):
+            ln = mtl["lines"].get(key)
+            if not ln:
+                continue
+            a, sl = ln["anchor_i"], ln["slope"]
+            i0 = a if t_kst[a] >= first_shown else int(np.searchsorted(t_kst, first_shown))
+            v0 = ln["anchor_val"] + sl * (i0 - a)
+            last_i = len(t_kst) - 1
+            lines.append(dict(label=f"{label} (닿음 {ln['touches']})", color=color, width=3, dashed=dashed,
+                              points=[dict(time=int(t_kst[i0]), value=round(float(v0), spec["decimals"] + 1)),
+                                      dict(time=int(t_kst[last_i]), value=round(float(ln["anchor_val"] + sl * (last_i - a)), spec["decimals"] + 1))]))   # 약 7주, 최장기선=1달(약 480봉)
     if not df15.empty:
         charts["15m"] = chart_payload(df15, [], 2400, spec["decimals"], month_bars=1900)   # 약 1달
+    try:      # 긴 차트용 15분봉·5분봉 (15분봉은 야후 60일보다 앞부분을 모아 둔 5분봉으로 채움). 실패해도 신호 계산은 계속
+        if not raw5.empty:
+            old15 = resample_bars(raw5, 900)
+            if not raw15.empty:
+                old15 = old15[old15["ts_utc"] < raw15["ts_utc"].iloc[0]]
+            for iv, raw, sec, bars, month in (("15m", pd.concat([old15, raw15], ignore_index=True), 900, 20000, 1900), ("5m", raw5, 300, LONG_5M_BARS, 5700)):
+                long[iv] = long_payload(indicators(apply_rolls(raw, rolls)[0], sec), [], bars, spec["decimals"], month)
+    except Exception as e:
+        print(f"긴 차트 만들기 실패 {sym}: {e}")
+    summary["chart_days"] = {iv: int((x["t"][-1] - x["t"][0]) // 86400) for iv, x in long.items()}
+    charts["long"] = long
     summary["_trades_all"] = res["trades"]
     if sym == "GC=F":     # 🥇📐 금 노란선 24시간 (gold_line.py)
         summary["_gold_line"] = dict(ts=[int(x) for x in df60["ts_utc"]], open=[float(x) for x in df60["open"]],
