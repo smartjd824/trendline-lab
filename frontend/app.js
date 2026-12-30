@@ -3339,7 +3339,7 @@ function renderFutExtras() {
   $("futLiveBox").innerHTML = `
     <div class="fut-bt">끝난 거래 <b>${lv.n || 0}회</b> · 마이크로 합계 <b class="${lv.micro_total >= 0 ? "pos" : "neg"}">$${Number(lv.micro_total || 0).toLocaleString()}</b>${lv.win != null ? ` · 승률 ${lv.win}%` : ""}</div>
     <table class="data-table"><thead><tr><th>종목</th><th class="num">거래</th><th class="num">승률</th><th class="num">평균</th><th class="num">마이크로 $</th><th>지금</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + oilDailyHtml(d.oil_daily) + crossPaperHtml(fut.cross) + trend4hHtml(d.trend4h) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
+    <div class="muted">과거 성적이 아니라 운영을 시작한 뒤 실제로 나온 신호만 셉니다. 금·나스닥은 2계약(반반) 기준.</div>` + futPaperHtml(d.paper, "기울기 전략") + futPaperHtml(d.paper_ladder, "🪜 사다리 전략 (금)") + futPaperHtml(d.paper_reclaim, "🔄 120선 회복 전략 (3종목)") + futPaperHtml(d.paper_short, "🔻 숏 전략 (시험 · 크루드 일봉 · 금 1시간봉)", -1) + futPaperHtml(d.paper_breakout, "📈 일봉 돌파 전략 (나스닥 · 금)") + futPaperHtml(d.paper_reversal, "🔁 초기 반전 전략 (나스닥 · 금)") + futPaperHtml(d.paper_dip, "🎯 눌림 반등 전략 (나스닥)") + futPaperHtml(d.paper_tl_hour, "📐 추세선 돌파 (1시간봉)") + futPaperHtml(d.paper_tl_day, "📐 일봉 추세선 돌파") + goldLineHtml(d.gold_line) + oilDailyHtml(d.oil_daily) + crossPaperHtml(fut.cross) + trend4hHtml(d.trend4h) + line3Html(d.line3) + coinTlHtml(d.coins) + coinTlHtml(d.coins_ma, "📊 <b>코인 정배열 전략 (비트코인 · 리플 · 4시간봉)</b> — 이동평균 5>60>40 → 5>40>60 정배열 + 200선 위 + MACD 0선·시그널 위 매수 · BTC 일봉 50일선 위면 사다리 10→30→60선(손절 4ATR), 아래면 +2ATR에서 1/3 이익 실현 후 본전 손절(처음 3ATR) · 최대 40일 (2019~2022 검증: 비트코인 +814% · 리플 +224%)") + stockTlHtml(d.stocks, d.stock_summary) + kosdaqHtml(d.kosdaq, d.kosdaq_summary);
 
   const cal = d.calendar || [];
   const nowS = Date.now() / 1000;
@@ -3413,6 +3413,19 @@ function trend4hHtml(t) {
   return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">🧭 <b>금 + 코인 4시간봉 양방향 (모의 기록 · 알림 없음)</b> — 4시간봉 종가가 평균선(30·60·120·300개)보다 1 ATR 위면 롱, 아래면 숏, 반대 신호까지 유지 · 금 50% + 코인 5개 50% · 비용 반영</div>
     <div class="muted">${escHtml(t.since)}부터 누적 ${pct(t.total_pct)} · 최근 7일 ${pct(t.week_pct)} · 가장 크게 준 때 ${pct(t.dd_pct)} &nbsp;|&nbsp; 지난 시험(2021~26): 연 +12.3% · 가장 크게 준 때 -9.2% (앞으로도 같다는 뜻은 아님)</div>
     <table class="data-table"><thead><tr><th>종목</th><th>지금 (전체 원금 대비)</th><th>빠르기 4개 방향</th><th class="num">방향 바꿈</th><th class="num">누적</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function line3Html(t) {
+  if (!t || !(t.rows || []).length) return "";
+  const pct = (v) => { const n = Number(v) || 0; return `<b class="${n >= 0 ? "pos" : "neg"}">${n > 0 ? "+" : n < 0 ? "-" : "±"}${Math.abs(n).toFixed(2)}%</b>`; };
+  const mark = (v) => (v > 0 ? "🔼" : v < 0 ? "🔽" : "·");
+  const rows = t.rows.map((a) => {
+    const st = a.out ? "올해 상위 12개에서 빠짐" : a.warm ? "새로 상장 · 선이 쌓이는 중" : a.since_kst ? `💼 보유 ${Number(a.size_pct).toFixed(1)}%<div class="muted">${escHtml(a.since_kst)}부터 · 가격 ${pct(a.move_pct)}</div>` : "쉼";
+    return `<tr><td>${a.icon} ${escHtml(a.name)}<div class="muted">${Number(a.price).toLocaleString(undefined, { maximumSignificantDigits: 6 })}</div></td><td>${st}</td><td>${(a.dirs || []).map(mark).join(" ")}</td><td class="num">${pct(a.pnl_pct)}<div class="muted">사고판 ${a.n}번</div></td></tr>`;
+  }).join("");
+  return `<div class="fut-paper"><div class="fut-bt" style="margin-top:12px">📐 <b>금 + 코인 추세선 3개 다수결 매수 (모의 기록 · 알림 없음)</b> — 짧은 선(100봉)·중간 선(300봉)·긴 선(600봉) 중 2개 이상이 고점선을 위로 뚫은 상태면 보유, 아니면 쉼 · 금 50% + 거래대금 상위 코인 12개 50% (해마다 다시 뽑음 · 지금은 ${escHtml(t.year)}년 목록) · 비용 반영</div>
+    <div class="muted">${escHtml(t.since)}부터 누적 ${pct(t.total_pct)} (금 ${pct(t.gold_pct)} · 코인 ${pct(t.coin_pct)}) · 최근 7일 ${pct(t.week_pct)} · 가장 크게 준 때 ${pct(t.dd_pct)} &nbsp;|&nbsp; 지난 시험(2022~26, 금 이월비용 약 1% 빼기 전): 연 +13.6% · 가장 크게 준 때 -11% · 코인은 2025~26년에 거의 본전 (앞으로도 같다는 뜻은 아님)</div>
+    <table class="data-table"><thead><tr><th>종목</th><th>지금 (전체 원금 대비)</th><th>짧은·중간·긴 선</th><th class="num">누적</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function coinTlHtml(cs, title) {

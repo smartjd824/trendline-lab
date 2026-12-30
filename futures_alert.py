@@ -488,6 +488,15 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"4시간봉 양방향: {exc}")
 
+    # 📐 금 + 코인 상위 12개 추세선 3개 다수결 — 모의 기록만 (알림 없음)
+    line3_sum = None
+    try:
+        from futures_engine import line3
+        errors += line3.update(state)
+        line3_sum = line3.summary(state)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"추세선 3개: {exc}")
+
     # 🛢 원유 일봉 매수(정식) · 매도(참고) — 원유 ETF 일봉
     oil_sum = None
     try:
@@ -727,7 +736,7 @@ def main() -> int:
                   paper=paper.summary(state, paper.BOOK_SLOPE), paper_ladder=paper.summary(state, paper.BOOK_LADDER),
                   paper_reclaim=paper.summary(state, paper.BOOK_RECLAIM), paper_short=paper.summary(state, paper.BOOK_SHORT),
                   paper_breakout=paper.summary(state, paper.BOOK_BREAKOUT), paper_reversal=paper.summary(state, paper.BOOK_REVERSAL), paper_dip=paper.summary(state, paper.BOOK_DIP),
-                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma, trend4h=trend4h_sum, gold_line=gold_sum, oil_daily=oil_sum,
+                  paper_tl_hour=paper.summary(state, paper.BOOK_TLH), paper_tl_day=paper.summary(state, paper.BOOK_TLD), coins=coins, coins_ma=coins_ma, trend4h=trend4h_sum, line3=line3_sum, gold_line=gold_sum, oil_daily=oil_sum,
                   stocks=stocks, stock_summary=stock_summary, kosdaq=kosdaq, kosdaq_summary=kosdaq_summary,
                   night=night, bot_username=bot_user, quiet_hours=f"{QUIET_START:02d}:00~{QUIET_END:02d}:00",
                   rule=dict(buy="20일선 기울기 상승 전환 + 200일선 위·상승 + RSI ≥ 50 (1시간봉 완성 봉 기준, 다음 봉 시가)",
