@@ -977,6 +977,8 @@ function plainItem({ type, a, b, color, text, size }) {
   if (type === "text") { o.text = text; o.size = size; }
   return o;
 }
+// 예전 코드가 매수·매도·글씨 단추를 추세선으로 잘못 저장한 것 → 보이던 대로 추세선으로
+function repairDrawing(it) { return isBox(it) && it.b ? { ...it, type: "seg" } : it; }
 function drawSnapshot() { return [...draw.hidden, ...draw.items].map(plainItem); }
 function saveDrawings() {
   if (!draw.symbol) return;
@@ -1171,7 +1173,7 @@ function attachDrawings(symbol, candles, candleSeries, opts = {}) {
     const reg = { symbol, chart, series: candleSeries, items: [], hidden: [], prim: null };
     draw.items = reg.items;
     draw.hidden = reg.hidden;
-    (loadAllDrawings()[symbol] || []).forEach((it) => (renderDrawItem(it) ? draw.items : draw.hidden).push(it));
+    (loadAllDrawings()[symbol] || []).map(repairDrawing).forEach((it) => (renderDrawItem(it) ? draw.items : draw.hidden).push(it));
     reg.prim = draw.prim = makeDrawLayer(reg);
     candleSeries.attachPrimitive(reg.prim);
     draw.reg.set(chart, reg);

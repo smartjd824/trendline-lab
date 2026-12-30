@@ -147,6 +147,25 @@ def _build_chart_payload(
     }
 
 
+def _write_frontend(out_dir: Path) -> None:
+    """Copy frontend assets and inject STATIC_MODE flag + noindex meta."""
+    # 파일 내용으로 만든 버전 번호를 주소에 붙임: 새 화면에 브라우저가 기억한 예전 코드가 섞여 도는 것을 막음
+    ver = lambda name: hashlib.sha256((FRONTEND_DIR / name).read_bytes()).hexdigest()[:10]
+    index_html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    for old, new in (
+        ('<meta name="viewport"', '<meta name="robots" content="noindex, nofollow" />\n  <meta name="viewport"'),
+        ('href="/static/styles.css"', f'href="./static/styles.css?v={ver("styles.css")}"'),
+        ('<script src="/static/app.js"></script>',
+         f'<script>window.STATIC_MODE = true;</script>\n  <script src="./static/app.js?v={ver("app.js")}"></script>'),
+    ):
+        if old not in index_html:
+            raise RuntimeError(f"index.html에서 바꿀 자리를 찾지 못했습니다: {old}")
+        index_html = index_html.replace(old, new)
+    (out_dir / "index.html").write_text(index_html, encoding="utf-8")
+    shutil.copy2(FRONTEND_DIR / "styles.css", out_dir / "static" / "styles.css")
+    shutil.copy2(FRONTEND_DIR / "app.js", out_dir / "static" / "app.js")
+
+
 def build_static_site(passcode: str = "") -> dict[str, Any]:
     now_kst = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
     print(f"[Build] Starting static site build at {now_kst} ...", flush=True)
@@ -156,20 +175,7 @@ def build_static_site(passcode: str = "") -> dict[str, Any]:
     (DOCS_DIR / "static").mkdir(parents=True, exist_ok=True)
     (DOCS_DIR / "data" / "charts").mkdir(parents=True, exist_ok=True)
 
-    # Copy frontend assets and inject STATIC_MODE flag + noindex meta
-    index_html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
-    index_html = index_html.replace(
-        '<meta name="viewport"',
-        '<meta name="robots" content="noindex, nofollow" />\n  <meta name="viewport"',
-    )
-    index_html = index_html.replace('href="/static/styles.css"', 'href="./static/styles.css"')
-    index_html = index_html.replace(
-        '<script src="/static/app.js"></script>',
-        '<script>window.STATIC_MODE = true;</script>\n  <script src="./static/app.js"></script>',
-    )
-    (DOCS_DIR / "index.html").write_text(index_html, encoding="utf-8")
-    shutil.copy2(FRONTEND_DIR / "styles.css", DOCS_DIR / "static" / "styles.css")
-    shutil.copy2(FRONTEND_DIR / "app.js", DOCS_DIR / "static" / "app.js")
+    _write_frontend(DOCS_DIR)
     (DOCS_DIR / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")
 
