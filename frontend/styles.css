@@ -1426,15 +1426,22 @@ body.chart-focus-mode { overflow: hidden; }
 .fut-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
 .fut-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
 .fut-chart { width: 100%; height: 480px; border-radius: 8px; overflow: hidden; }
-.fut-bottom { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; margin: 12px 0; }
+/* minmax(0, …): 넓은 표가 화면 폭을 밀어내지 않게 (표는 카드 안에서 옆으로 밀어 보기) */
+.fut-bottom { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 12px 0; }
+.fut-bottom > .card { overflow-x: auto; }
+/* 긴 설명 칸은 옆으로 밀지 않고 줄바꿈해서 읽히게 */
+#futEvents td:last-child { white-space: normal; min-width: 130px; line-height: 1.5; }
+#futLiveBox td:not(.num) { white-space: normal; line-height: 1.5; }
+/* 실전 기록은 표가 넓어 한 줄 전체를 쓰고, 경제지표·계산기는 그 아래 나란히 */
+.fut-bottom-live { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.fut-bottom-live > .card:first-child { grid-column: 1 / -1; }
+.fut-bottom .data-table th, .fut-bottom .data-table td { padding-left: 6px; padding-right: 6px; }
 #futStateBox { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .fut-state-main { margin-bottom: 4px; }
 .fut-bt { font-size: 13px; margin-bottom: 8px; }
 .fut-rules { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 @media (max-width: 1000px) {
-  /* 넓은 표가 휴대폰 화면 폭을 밀어내지 않게 (표는 카드 안에서 옆으로 밀어 보기) */
-  .fut-cards, .fut-bottom { grid-template-columns: minmax(0, 1fr); }
-  .fut-bottom > .card { overflow-x: auto; }
+  .fut-cards, .fut-bottom, .fut-bottom-live { grid-template-columns: minmax(0, 1fr); }
   .fut-chart { height: 360px; }
 }
 
