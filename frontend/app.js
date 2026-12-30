@@ -3656,7 +3656,7 @@ async function renderFutDetail() {
       else if (ls.status === "숏 신호") st = `🔴 숏 신호 — 다음 봉 시가 숏 (기준가 ${ls.ref})`;
       else st = `관망 · ${ls.down ? "200선 아래·하락 (숏 가능 구간)" : "200선 위 또는 상승 중 (숏 안 함)"}${ls.dist200_pct != null ? ` · 200선 대비 ${ls.dist200_pct >= 0 ? "+" : ""}${ls.dist200_pct}%` : ""}`;
     }
-    rows.push(`<div class="fut-ladder"><b>${title}</b> (${escHtml(L.rule || "")})<br>${st}<br><span class="muted">과거 ${lb.since || ""}부터 ${lb.n || 0}회 · 승률 ${lb.win}% · 1회 평균 ${lb.avg_r >= 0 ? "+" : ""}${lb.avg_r}R · 마이크로 $${Number(lb.micro_total || 0).toLocaleString()} · 운영 시작 뒤 ${lv.n || 0}회 $${Number(lv.micro_total || 0).toLocaleString()}</span></div>`);
+    rows.push(`<div class="fut-ladder"><b>${title}</b> (${escHtml(L.rule || "")})<br>${st}<br><span class="muted">${lb.n ? `과거 ${lb.since || ""}부터 ${lb.n}회 · 승률 ${lb.win}% · 1회 평균 ${lb.avg_r >= 0 ? "+" : ""}${lb.avg_r}R · 마이크로 $${Number(lb.micro_total || 0).toLocaleString()}` : "과거 성적: 아직 거래 없음"} · 운영 시작 뒤 ${lv.n || 0}회 $${Number(lv.micro_total || 0).toLocaleString()}</span></div>`);
   }
   $("futStateBox").innerHTML = rows.join("");
 
