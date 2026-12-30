@@ -1376,14 +1376,29 @@ body.chart-focus-mode { overflow: hidden; }
 }
 .draw-btn:hover { border-color: var(--blue); }
 .draw-btn.active { background: var(--blue); border-color: var(--blue); color: #fff; }
-.draw-colors { display: inline-flex; gap: 4px; margin: 0 4px; }
+.draw-colors { display: inline-flex; flex-wrap: wrap; gap: 5px; margin: 0 4px; }
 .draw-color {
   width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid transparent; cursor: pointer; padding: 0;
 }
 .draw-color.active { border-color: var(--text); box-shadow: 0 0 0 2px var(--blue); }
 .draw-magnet { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
-.draw-hint { color: var(--amber); margin-left: 4px; }
+/* 안내 글은 항상 자기 줄을 차지: 글이 바뀌어도 차트가 밀리지 않게 */
+.draw-hint { color: var(--amber); flex: 1 0 100%; min-width: 0; height: 1.5em; line-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.draw-pop {
+  position: absolute; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  max-width: calc(100% - 8px); padding: 6px 8px; font-size: 12px;
+  background: #131a24; border: 1px solid var(--blue); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.55);
+}
+.draw-del { color: #ff8a80; }
+.draw-buy:not(.active) { color: #00e676; }
+.draw-sell:not(.active) { color: #ff5252; }
+.tag-result { padding: 8px 12px; font-size: 12.5px; line-height: 1.75; max-height: 220px; overflow-y: auto; background: #0d121a; border-top: 1px solid var(--border); }
+.tag-result .tag-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.draw-text-input {
+  width: 220px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: #05070a; color: var(--text); font-size: 16px; font-family: inherit;
+}
 
 /* ==================== 선물 탭 ==================== */
 .fut-head-row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -1417,7 +1432,9 @@ body.chart-focus-mode { overflow: hidden; }
 .fut-bt { font-size: 13px; margin-bottom: 8px; }
 .fut-rules { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 @media (max-width: 1000px) {
-  .fut-cards, .fut-bottom { grid-template-columns: 1fr; }
+  /* 넓은 표가 휴대폰 화면 폭을 밀어내지 않게 (표는 카드 안에서 옆으로 밀어 보기) */
+  .fut-cards, .fut-bottom { grid-template-columns: minmax(0, 1fr); }
+  .fut-bottom > .card { overflow-x: auto; }
   .fut-chart { height: 360px; }
 }
 

@@ -920,18 +920,36 @@ function renderTradingViewChart(data) {
   tvChart.timeScale().fitContent();
 
   updateFocusLabel();
-  attachDrawings(asset.symbol, candles, candleSeries);
+  // 자동 추세선도 눌러서 고치거나 숨길 수 있게 (숨기기 = 위쪽 체크 끄기)
+  const togs = { long_upper: "togLongUpper", long_lower: "togLongLower", short_upper: "togShortUpper", short_lower: "togShortLower" };
+  const auto = Object.entries(togs).filter(([k]) => trendlines[k] && trendlines[k].points).map(([k, id]) => ({
+    label: lineConfigs[k].title, color: lineConfigs[k].color, points: trendlines[k].points,
+    visible: () => $(id).checked,
+    hide: () => { $(id).checked = false; applyChartVisibility(); },
+    back: `숨겼습니다 · 위쪽 "${lineConfigs[k].title}" 체크를 켜면 다시 보입니다`,
+  }));
+  attachDrawings(asset.symbol, candles, candleSeries, { auto });
 }
 
-// ==================== 직접 선 긋기 ====================
-// 선은 종목별로 이 브라우저(localStorage)에 저장됩니다.
+// ==================== 직접 선 긋기 · 글씨 ====================
+// 선과 글씨는 종목별로 이 브라우저(localStorage)에 저장됩니다.
+// ▲매수·▼매도 태그를 찍으면 시간순으로 짝지어 차트 아래에 수익률을 계산합니다.
+// 그린 것을 누르면 선택: 점이나 선을 끌어 옮기고, 작은 창에서 색·연장·글자 크기·삭제
 const DRAW_KEY = "tl_drawings_v1";
+const DRAW_TAG = { buy: { name: "매수", color: "#00e676" }, sell: { name: "매도", color: "#ff5252" } };
+const isTag = (it) => it.type === "buy" || it.type === "sell";
+const isBox = (it) => it.type === "text" || isTag(it);      // 덧그림으로 그리는 것 (선이 아닌 것)
+const DRAW_COLORS = [
+  ["#ff1744", "빨강"], ["#ff9100", "주황"], ["#ffeb3b", "노랑"], ["#b2ff59", "연두"],
+  ["#00c853", "초록"], ["#40c4ff", "하늘"], ["#2979ff", "파랑"], ["#b388ff", "보라"],
+  ["#ff4081", "분홍"], ["#a1662f", "갈색"], ["#9e9e9e", "회색"], ["#ffffff", "흰색"],
+];
 const draw = {
-  tool: null,       // seg | ray | hline | erase
+  tool: null,       // seg | ray | hline | text | buy | sell | erase
   color: "#ffeb3b",
   first: null,      // 첫 번째 점 {t, p}
   temp: null,       // 미리보기 시리즈
-  items: [],        // {type, a, b, color, _obj}
+  items: [],        // {type, a, b, color, text, size, _obj}
   symbol: null,
   candles: [],
   idx: new Map(),
@@ -942,17 +960,37 @@ const draw = {
   isLog: false,
   hidden: [],        // 지금 차트 범위 밖이라 안 보이는 선 (저장은 유지)
   reg: new WeakMap(),
+  sel: null,         // 선택한 선·글씨
+  drag: null,        // 끌고 있는 상태
+  dragEnd: 0,
+  pop: null,         // 떠 있는 편집 창
+  auto: [],          // 자동으로 그려진 추세선 [{label, color, points, visible(), hide()}]
+  hist: {},          // 되돌리기 기록 (종목별)
+  prim: null,
 };
 
 function loadAllDrawings() {
   try { return JSON.parse(localStorage.getItem(DRAW_KEY) || "{}"); } catch { return {}; }
 }
+function plainItem({ type, a, b, color, text, size }) {
+  const o = { type, a: { ...a }, b: b ? { ...b } : null, color };
+  if (type === "text") { o.text = text; o.size = size; }
+  return o;
+}
+function drawSnapshot() { return [...draw.hidden, ...draw.items].map(plainItem); }
 function saveDrawings() {
   if (!draw.symbol) return;
   const all = loadAllDrawings();
-  const list = [...draw.hidden, ...draw.items].map(({ type, a, b, color }) => ({ type, a, b, color }));
+  const list = drawSnapshot();
+  renderTagResult();
   if (list.length) all[draw.symbol] = list; else delete all[draw.symbol];
-  localStorage.setItem(DRAW_KEY, JSON.stringify(all));
+  try { localStorage.setItem(DRAW_KEY, JSON.stringify(all)); } catch (e) { console.warn("그린 선 저장 실패", e); }
+}
+// 바꾸기 직전 모습을 기억 (되돌리기용, 종목마다 30번까지)
+function pushHistory(snap = drawSnapshot()) {
+  const h = draw.hist[draw.symbol] || (draw.hist[draw.symbol] = []);
+  h.push(snap);
+  if (h.length > 30) h.shift();
 }
 
 function drawIsLog() { return draw.isLog; }
@@ -988,6 +1026,7 @@ function makeLineSeries(color, dashed) {
 }
 
 function renderDrawItem(it) {
+  if (isBox(it)) return draw.idx.has(it.a.t);      // 글씨는 아래 덧그림(primitive)이 그림
   if (it.type === "hline") {
     it._obj = draw.series.createPriceLine({
       price: it.a.p, color: it.color, lineWidth: 2, lineStyle: 0,
@@ -1000,6 +1039,16 @@ function renderDrawItem(it) {
     it._obj.setData(pts);
   }
   return true;
+}
+
+// 옮기거나 색을 바꾼 뒤 화면에 반영
+function updateDrawItem(it) {
+  if (it.type === "hline") it._obj.applyOptions({ price: it.a.p, color: it.color });
+  else if (!isBox(it)) {
+    const pts = linePoints(it.type, it.a, it.b);
+    if (pts) { it._obj.applyOptions({ color: it.color }); it._obj.setData(pts); }
+  }
+  refreshDrawLayer();
 }
 
 function removeDrawObj(it) {
@@ -1021,9 +1070,83 @@ function redrawIfNeeded() {
   if (draw.redraw) draw.redraw();
 }
 
+// 글씨와 선택 표시(동그란 손잡이)를 차트 위에 덧그림. 차트를 옮기거나 확대해도 함께 움직임
+const DRAW_FONT = '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+// 매수는 아래에서 위로, 매도는 위에서 아래로 가리키는 이름표. 뾰족한 끝이 체결 가격
+function drawTag(g, it, x, y, on) {
+  it._box = null;
+  if (x == null || y == null) return;
+  const { name, color } = DRAW_TAG[it.type], up = it.type === "buy" ? 1 : -1, w = 40, h = 20, gap = 9;
+  const top = up > 0 ? y + gap : y - gap - h;
+  g.fillStyle = color;
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6, y + up * gap); g.lineTo(x + 6, y + up * gap); g.closePath(); g.fill();
+  g.fillRect(x - w / 2, top, w, h);
+  g.fillStyle = "#05070a"; g.font = `700 12px ${DRAW_FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(name, x, top + h / 2 + 0.5);
+  if (on) { g.strokeStyle = "#ffffff"; g.lineWidth = 2; g.strokeRect(x - w / 2, top, w, h); }
+  it._box = { x: x - w / 2, y: Math.min(y, top), w, h: h + gap };
+}
+function makeDrawLayer(reg) {
+  let update = null;
+  const view = {
+    zOrder: () => "top",
+    renderer: () => ({
+      draw: (target) => target.useMediaCoordinateSpace(({ context: g }) => {
+        const mine = draw.chart === reg.chart;
+        const X = (t) => reg.chart.timeScale().timeToCoordinate(t), Y = (p) => reg.series.priceToCoordinate(p);
+        reg.items.forEach((it) => {
+          if (isTag(it)) { drawTag(g, it, X(it.a.t), Y(it.a.p), mine && draw.sel === it); return; }
+          if (it.type !== "text") return;
+          const x = X(it.a.t), y = Y(it.a.p);
+          it._box = null;
+          if (x == null || y == null) return;
+          const size = it.size || 14;
+          g.font = `600 ${size}px ${DRAW_FONT}`;
+          g.textBaseline = "middle";
+          g.textAlign = "left";
+          const w = g.measureText(it.text).width;
+          it._box = { x: x - 4, y: y - size * 0.75, w: w + 8, h: size * 1.5 };
+          g.fillStyle = "rgba(5,7,10,0.72)";
+          g.fillRect(it._box.x, it._box.y, it._box.w, it._box.h);
+          g.fillStyle = it.color;
+          g.fillText(it.text, x, y);
+          if (mine && draw.sel === it) { g.strokeStyle = "#2962ff"; g.lineWidth = 1.5; g.strokeRect(it._box.x, it._box.y, it._box.w, it._box.h); }
+        });
+        if (mine && draw.sel && (draw.sel.type === "seg" || draw.sel.type === "ray")) {
+          [draw.sel.a, draw.sel.b].forEach((q) => {
+            const x = X(q.t), y = Y(q.p);
+            if (x == null || y == null) return;
+            g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2);
+            g.fillStyle = "#ffffff"; g.fill();
+            g.lineWidth = 2.5; g.strokeStyle = "#2962ff"; g.stroke();
+          });
+        } else if (mine && draw.sel && draw.sel.type === "hline") {
+          const y = Y(draw.sel.a.p);
+          if (y != null) { g.fillStyle = "#ffffff"; g.strokeStyle = "#2962ff"; g.lineWidth = 2.5; g.beginPath(); g.arc(40, y, 6, 0, Math.PI * 2); g.fill(); g.stroke(); }
+        }
+      }),
+    }),
+  };
+  return {
+    attached: (p) => { update = p.requestUpdate; },
+    detached: () => { update = null; },
+    updateAllViews: () => {},
+    paneViews: () => [view],
+    // 스크린샷용: 차트 캡처에는 맨 위 덧그림이 빠지므로 같은 그림을 직접 그려 넣음
+    paint: (g, w, h) => {
+      g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
+      view.renderer().draw({ useMediaCoordinateSpace: (f) => f({ context: g, mediaSize: { width: w, height: h } }) });
+      g.restore();
+    },
+    refresh: () => { if (update) update(); },
+  };
+}
+function refreshDrawLayer() { if (draw.prim) draw.prim.refresh(); }
+
 function attachDrawings(symbol, candles, candleSeries, opts = {}) {
   const chart = opts.chart || tvChart;
   if (draw.temp && draw.chart) { try { draw.chart.removeSeries(draw.temp); } catch {} }
+  deselectDrawing();
   draw.symbol = symbol;
   draw.candles = candles;
   draw.series = candleSeries;
@@ -1033,6 +1156,7 @@ function attachDrawings(symbol, candles, candleSeries, opts = {}) {
   draw.isLog = opts.log != null ? opts.log : state.scaleMode === "log";
   draw.redraw = opts.redraw || (() => state.chartPayload && renderTradingViewChart(state.chartPayload));
   draw.idx = new Map(candles.map((c, i) => [c.time, i]));
+  draw.auto = opts.auto || [];
   draw.first = null;
   draw.temp = null;
   const ctx = [symbol, candles, candleSeries, opts];
@@ -1042,17 +1166,20 @@ function attachDrawings(symbol, candles, candleSeries, opts = {}) {
     // 이미 이 차트에 그려 둔 선이 있으면 그대로 사용
     draw.items = known.items;
     draw.hidden = known.hidden;
+    draw.prim = known.prim;
   } else {
-    draw.hidden = [];
-    draw.items = (loadAllDrawings()[symbol] || []).filter((it) => {
-      const ok = renderDrawItem(it);
-      if (!ok) draw.hidden.push(it);
-      return ok;
-    });
-    draw.reg.set(chart, { symbol, items: draw.items, hidden: draw.hidden });
+    const reg = { symbol, chart, series: candleSeries, items: [], hidden: [], prim: null };
+    draw.items = reg.items;
+    draw.hidden = reg.hidden;
+    (loadAllDrawings()[symbol] || []).forEach((it) => (renderDrawItem(it) ? draw.items : draw.hidden).push(it));
+    reg.prim = draw.prim = makeDrawLayer(reg);
+    candleSeries.attachPrimitive(reg.prim);
+    draw.reg.set(chart, reg);
     chart.subscribeClick((p) => { if (draw.chart === chart) onDrawClick(p); });
     chart.subscribeCrosshairMove((p) => { if (draw.chart === chart) onDrawMove(p); });
   }
+  setupDrawDrag(draw.container);
+  renderTagResult();
   setDrawTool(draw.tool === "erase" ? "erase" : null);
 }
 
@@ -1062,15 +1189,15 @@ function reattachDrawings(kind) {
   if (ctx) attachDrawings(...ctx);
 }
 
-// 클릭 위치 → {t, p} (자석: 가까운 봉의 고가/저가에 붙이기)
-function pointFromParam(param) {
+// 화면 위치 → {t, p} (자석: 가까운 봉의 고가/저가에 붙이기)
+function pointFromParam(param, snap = true) {
   if (!param || !param.point || param.logical == null || !draw.candles.length) return null;
   const i = Math.max(0, Math.min(draw.candles.length - 1, Math.round(param.logical)));
   const c = draw.candles[i];
   let p = draw.series.coordinateToPrice(param.point.y);
   if (p == null) return null;
   const mag = draw.bar && draw.bar.querySelector(".draw-magnet input");
-  if (mag && mag.checked && draw.tool !== "erase") {
+  if (snap && mag && mag.checked) {
     const yH = draw.series.priceToCoordinate(c.high), yL = draw.series.priceToCoordinate(c.low);
     const dH = Math.abs(param.point.y - yH), dL = Math.abs(param.point.y - yL);
     if (Math.min(dH, dL) <= 14) p = dH <= dL ? c.high : c.low;
@@ -1082,8 +1209,12 @@ function setDrawHint(txt) {
   const h = draw.bar && draw.bar.querySelector(".draw-hint");
   if (h) h.textContent = txt || "";
 }
+function drawCountHint() {
+  return draw.items.length ? `그린 것 ${draw.items.length}개 · 누르면 수정·삭제` : "";
+}
 
 function setDrawTool(tool) {
+  if (tool) deselectDrawing();
   draw.tool = tool;
   draw.first = null;
   drawMoveKey = "";
@@ -1092,14 +1223,17 @@ function setDrawTool(tool) {
   document.querySelectorAll(".draw-bar .draw-btn[data-tool]").forEach((b) =>
     b.classList.toggle("active", b.dataset.tool === tool && b.closest(".draw-bar") === draw.bar));
   const cont = draw.container;
-  if (cont) cont.style.cursor = tool ? (tool === "erase" ? "not-allowed" : "crosshair") : "";
+  if (cont) cont.style.cursor = tool ? (tool === "erase" ? "not-allowed" : tool === "text" ? "text" : "crosshair") : "";
   const hints = {
     seg: "첫 번째 점을 클릭하세요 (Esc 취소)",
     ray: "첫 번째 점을 클릭하세요 — 오늘까지 연장됩니다 (Esc 취소)",
     hline: "수평선을 그을 가격을 클릭하세요 (Esc 취소)",
-    erase: "지울 선을 클릭하세요 (Esc 종료)",
+    text: "글씨를 넣을 곳을 클릭하세요 (Esc 취소)",
+    buy: "매수할 봉을 클릭하세요 · 계속 찍을 수 있습니다 (Esc 종료)",
+    sell: "매도할 봉을 클릭하세요 · 계속 찍을 수 있습니다 (Esc 종료)",
+    erase: "지울 선이나 글씨를 클릭하세요 (Esc 종료)",
   };
-  setDrawHint(tool ? hints[tool] : (draw.items.length ? `이 종목에 그린 선 ${draw.items.length}개` : ""));
+  setDrawHint(tool ? hints[tool] : drawCountHint());
 }
 
 function distToSeg(px, py, x1, y1, x2, y2) {
@@ -1110,49 +1244,315 @@ function distToSeg(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
-function eraseAt(param) {
-  if (!param || !param.point) return;
+function distToPath(point, pts) {
   const ts = draw.chart.timeScale();
-  let best = -1, bestD = 10;
-  draw.items.forEach((it, k) => {
+  let d = Infinity;
+  for (let j = 0; j + 1 < pts.length; j++) {
+    const x1 = ts.timeToCoordinate(pts[j].time), y1 = draw.series.priceToCoordinate(pts[j].value);
+    const x2 = ts.timeToCoordinate(pts[j + 1].time), y2 = draw.series.priceToCoordinate(pts[j + 1].value);
+    if ([x1, y1, x2, y2].some((v) => v == null)) continue;
+    d = Math.min(d, distToSeg(point.x, point.y, x1, y1, x2, y2));
+  }
+  return d;
+}
+
+// 누른 자리에서 가장 가까운 선·글씨
+function hitDrawing(point, tol = 10) {
+  let best = null, bestD = tol;
+  draw.items.forEach((it) => {
     let d = Infinity;
     if (it.type === "hline") {
       const y = draw.series.priceToCoordinate(it.a.p);
-      if (y != null) d = Math.abs(param.point.y - y);
+      if (y != null) d = Math.abs(point.y - y);
+    } else if (isBox(it)) {
+      const b = it._box;
+      if (b && point.x >= b.x - 3 && point.x <= b.x + b.w + 3 && point.y >= b.y - 3 && point.y <= b.y + b.h + 3) d = 0;
+    } else d = distToPath(point, linePoints(it.type, it.a, it.b) || []);
+    if (d < bestD) { bestD = d; best = it; }
+  });
+  return best;
+}
+function hitAutoLine(point, tol = 7) {
+  let best = null, bestD = tol;
+  draw.auto.forEach((ln) => {
+    if (!ln.visible()) return;
+    const d = distToPath(point, ln.points || []);
+    if (d < bestD) { bestD = d; best = ln; }
+  });
+  return best;
+}
+
+function deleteDrawing(it) {
+  const k = draw.items.indexOf(it);
+  if (k < 0) return;
+  pushHistory();
+  if (draw.sel === it) deselectDrawing();
+  removeDrawObj(it);
+  draw.items.splice(k, 1);
+  saveDrawings();
+  refreshDrawLayer();
+  redrawIfNeeded();
+}
+function addDrawing(it) {
+  const snap = drawSnapshot();
+  if (!renderDrawItem(it)) return false;
+  pushHistory(snap);
+  draw.items.push(it);
+  saveDrawings();
+  refreshDrawLayer();
+  return true;
+}
+
+// ---------- 매수·매도 태그 ----------
+// 체결 가격은 그 봉의 저가~고가 안으로 (봉 밖 가격으로는 실제로 살 수 없으므로)
+function tagPoint(pt) {
+  const c = draw.candles[draw.idx.get(pt.t)];
+  return { t: pt.t, p: Math.max(c.low, Math.min(c.high, pt.p)) };
+}
+// 시간순으로 짝짓기: 매수→매도는 롱, 매도→매수는 숏. 가지고 있을 때 같은 태그를 또 찍으면 나눠 사기(평균가)
+function tagTrades() {
+  const tags = [...draw.hidden, ...draw.items].filter(isTag).sort((x, y) => (x.a.t < y.a.t ? -1 : x.a.t > y.a.t ? 1 : 0));
+  const out = [];
+  let pos = null;
+  tags.forEach((g) => {
+    if (!pos) pos = { side: g.type, ps: [g.a.p], t: g.a.t };
+    else if (pos.side === g.type) pos.ps.push(g.a.p);
+    else {
+      const e = pos.ps.reduce((x, y) => x + y, 0) / pos.ps.length, d = pos.side === "buy" ? 1 : -1;
+      out.push({ d, n: pos.ps.length, t0: pos.t, t1: g.a.t, e, x: g.a.p, r: (d * (g.a.p - e) / Math.abs(e)) * 100 });
+      pos = null;
+    }
+  });
+  return { tags, out, pos };
+}
+function renderTagResult() {
+  const cont = draw.container;
+  if (!cont || !cont.parentElement) return;
+  let el = cont._tagBox;
+  const { tags, out, pos } = tagTrades();
+  if (!el) {
+    if (!tags.length) return;
+    el = cont._tagBox = document.createElement("div");
+    el.className = "tag-result";
+    cont.insertAdjacentElement("afterend", el);
+    el.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-act]") || draw.container !== cont) return;
+      pushHistory();
+      deselectDrawing();
+      [draw.items, draw.hidden].forEach((L) => { for (let k = L.length - 1; k >= 0; k--) if (isTag(L[k])) L.splice(k, 1); });
+      saveDrawings();
+      refreshDrawLayer();
+      setDrawHint("매매 태그를 모두 지웠습니다 · ↶ 되돌리기로 살릴 수 있습니다");
+    });
+  }
+  el.style.display = tags.length ? "" : "none";
+  if (!tags.length) return;
+  const when = (t) => (typeof t === "number" ? new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ") : t);
+  const num = (v) => Number(v.toPrecision(7)).toLocaleString(), pct = (v) => `<b class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${v.toFixed(2)}%</b>`;
+  const sum = out.reduce((x, y) => x + y.r, 0), last = draw.candles[draw.candles.length - 1];
+  const open = pos ? (() => { const e = pos.ps.reduce((x, y) => x + y, 0) / pos.ps.length, d = pos.side === "buy" ? 1 : -1; return `<div>⏳ ${d > 0 ? "매수" : "매도"} 보유 중 ${num(e)}${pos.ps.length > 1 ? ` (${pos.ps.length}번 평균)` : ""} → 지금 ${num(last.close)} ${pct((d * (last.close - e) / Math.abs(e)) * 100)}</div>`; })() : "";
+  el.innerHTML = `<div class="tag-sum"><b>🧪 내 매매 테스트</b> 끝난 매매 ${out.length}번`
+    + (out.length ? ` · 이긴 것 ${out.filter((z) => z.r > 0).length}번 (${Math.round((out.filter((z) => z.r > 0).length / out.length) * 100)}%) · 합계 ${pct(sum)} · 1번 평균 ${pct(sum / out.length)}` : "")
+    + ` <span class="muted">비용 빼기 전</span><button class="draw-btn" data-act="clear">매매 태그만 지우기</button></div>${open}`
+    + out.slice(-30).reverse().map((z) => `<div>${z.d > 0 ? "🟢 매수→매도" : "🔴 매도→매수"} ${when(z.t0)} ${num(z.e)}${z.n > 1 ? ` (${z.n}번 평균)` : ""} → ${when(z.t1)} ${num(z.x)} ${pct(z.r)}</div>`).join("");
+}
+
+// ---------- 떠 있는 편집 창 ----------
+function closeDrawPop() { if (draw.pop) { draw.pop.remove(); draw.pop = null; } }
+function openDrawPop(html, point) {
+  closeDrawPop();
+  const el = document.createElement("div");
+  el.className = "draw-pop";
+  el.innerHTML = html;
+  draw.container.appendChild(el);
+  const W = draw.container.clientWidth, H = draw.container.clientHeight;
+  el.style.left = `${Math.max(4, Math.min(W - el.offsetWidth - 4, point.x - el.offsetWidth / 2))}px`;
+  const above = point.y - el.offsetHeight - 22;
+  el.style.top = `${above > 4 ? above : Math.min(H - el.offsetHeight - 4, point.y + 22)}px`;
+  draw.pop = el;
+  return el;
+}
+
+function deselectDrawing() {
+  closeDrawPop();
+  if (draw.container) draw.container.style.touchAction = "";
+  if (!draw.sel) return;
+  draw.sel = null;
+  refreshDrawLayer();
+}
+
+function selectDrawing(it, point) {
+  draw.sel = it;
+  draw.container.style.touchAction = "none";      // 손가락으로 선을 끌 때 화면이 같이 움직이지 않게
+  refreshDrawLayer();
+  const colors = DRAW_COLORS.map(([c, n]) => `<button class="draw-color${c === it.color ? " active" : ""}" data-c="${c}" style="background:${c}" title="${n}"></button>`).join("");
+  const extra = isTag(it)
+    ? `<button class="draw-btn" data-act="flip">${it.type === "buy" ? "▼ 매도로" : "▲ 매수로"} 바꾸기</button><button class="draw-btn" data-act="open">시가에</button><button class="draw-btn" data-act="last">종가에</button>`
+    : it.type === "text"
+    ? `<button class="draw-btn" data-act="edit">✎ 글 고치기</button><button class="draw-btn" data-act="small" title="작게">가−</button><button class="draw-btn" data-act="big" title="크게">가+</button>`
+    : it.type === "hline" ? "" : `<button class="draw-btn" data-act="ray">${it.type === "ray" ? "╱ 연장 끄기" : "↗ 오늘까지 연장"}</button>`;
+  const el = openDrawPop(`${isTag(it) ? `<b style="color:${DRAW_TAG[it.type].color}">${DRAW_TAG[it.type].name} ${Number(it.a.p.toPrecision(7)).toLocaleString()}</b>` : `<span class="draw-colors">${colors}</span>`}${extra}<button class="draw-btn draw-del" data-act="del">🗑 지우기</button><button class="draw-btn" data-act="close" title="닫기">✕</button>`, point);
+  el.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-c]"), act = e.target.closest("[data-act]")?.dataset.act;
+    if (c) {
+      recolorDrawing(it, c.dataset.c);
+    } else if (act === "del") { deleteDrawing(it); setDrawHint("지웠습니다 · ↶ 되돌리기로 살릴 수 있습니다"); }
+    else if (act === "ray") { pushHistory(); it.type = it.type === "ray" ? "seg" : "ray"; updateDrawItem(it); saveDrawings(); selectDrawing(it, point); }
+    else if (act === "small" || act === "big") { pushHistory(); it.size = Math.max(10, Math.min(40, (it.size || 14) + (act === "big" ? 3 : -3))); updateDrawItem(it); saveDrawings(); }
+    else if (act === "edit") openTextInput(point, it.text, (v) => { pushHistory(); it.text = v; saveDrawings(); deselectDrawing(); refreshDrawLayer(); });
+    else if (act === "flip" || act === "open" || act === "last") {
+      pushHistory();
+      if (act === "flip") it.type = it.type === "buy" ? "sell" : "buy";
+      else { const k = draw.candles[draw.idx.get(it.a.t)]; it.a = { t: it.a.t, p: act === "open" ? k.open : k.close }; }
+      updateDrawItem(it); saveDrawings(); selectDrawing(it, point);
+    }
+    else if (act === "close") deselectDrawing();
+  });
+  setDrawHint(isBox(it) || it.type === "hline" ? "끌어서 옮기세요 · Delete 지우기 · Esc 닫기" : "동그라미를 끌면 끝점, 선을 끌면 전체가 움직입니다 · Delete 지우기 · Esc 닫기");
+}
+
+// 글씨 입력 창 (Enter 저장, Esc 취소)
+function openTextInput(point, value, done) {
+  const el = openDrawPop(`<input type="text" class="draw-text-input" maxlength="80" placeholder="글씨를 쓰고 Enter" /><button class="draw-btn" data-act="ok">저장</button><button class="draw-btn" data-act="no">취소</button>`, point);
+  const inp = el.querySelector("input");
+  inp.value = value || "";
+  const finish = (ok) => {
+    const v = inp.value.trim();
+    closeDrawPop();
+    if (ok && v) done(v); else { deselectDrawing(); setDrawHint(drawCountHint()); }
+  };
+  inp.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.isComposing) return;      // 한글 조합 중의 Enter는 저장으로 보지 않음
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  el.addEventListener("click", (e) => { const a = e.target.closest("[data-act]")?.dataset.act; if (a) finish(a === "ok"); });
+  inp.focus();
+  inp.select();
+}
+
+// 자동으로 그려진 추세선: 숨기거나, 내 선으로 바꿔서 고치기
+function selectAutoLine(ln, point) {
+  const el = openDrawPop(`<b style="color:${ln.color}">${escHtml(ln.label)}</b><button class="draw-btn" data-act="mine">✎ 내 선으로 바꿔 고치기</button><button class="draw-btn draw-del" data-act="hide">🗑 숨기기</button><button class="draw-btn" data-act="close">✕</button>`, point);
+  setDrawHint("자동으로 그려진 선입니다");
+  el.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act) return;
+    closeDrawPop();
+    if (act === "mine") {
+      const pts = ln.points.filter((q) => draw.idx.has(q.time));
+      const p = pts[0], r = pts[pts.length - 1];
+      const it = p && r && p.time !== r.time ? { type: "seg", a: { t: p.time, p: p.value }, b: { t: r.time, p: r.value }, color: draw.color } : null;
+      if (!it || !addDrawing(it)) { setDrawHint("이 선은 지금 보이는 기간 밖에서 시작해 바꿀 수 없습니다"); return; }
+      ln.hide();
+      selectDrawing(it, point);
+    } else if (act === "hide") { ln.hide(); setDrawHint(ln.back || "숨겼습니다"); }
+    else setDrawHint(drawCountHint());
+  });
+}
+
+// ---------- 끌어서 옮기기 ----------
+function setupDrawDrag(cont) {
+  if (!cont || cont._drawDrag) return;
+  cont._drawDrag = true;
+  if (getComputedStyle(cont).position === "static") cont.style.position = "relative";
+  const at = (e) => {
+    const r = cont.getBoundingClientRect(), point = { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { point, logical: draw.chart.timeScale().coordinateToLogical(point.x) };
+  };
+  cont.addEventListener("pointerdown", (e) => {
+    if (draw.container !== cont || !draw.sel || draw.tool || (draw.pop && draw.pop.contains(e.target)) || (e.button && e.button !== 0)) return;
+    const q = at(e), it = draw.sel, ts = draw.chart.timeScale(), tol = e.pointerType === "touch" ? 22 : 11;
+    let part = null;
+    if (it.type === "seg" || it.type === "ray") {
+      const dist = (z) => { const x = ts.timeToCoordinate(z.t), y = draw.series.priceToCoordinate(z.p); return x == null || y == null ? Infinity : Math.hypot(q.point.x - x, q.point.y - y); };
+      const da = dist(it.a), db = dist(it.b);
+      if (Math.min(da, db) <= tol) part = da <= db ? "a" : "b";
+    }
+    if (!part && hitDrawing(q.point, tol) === it) part = "all";
+    if (!part) return;
+    draw.drag = { id: e.pointerId, part, it, from: plainItem(it), l0: q.logical, p0: draw.series.coordinateToPrice(q.point.y), snap: drawSnapshot(), moved: false, x: e.clientX, y: e.clientY };
+    draw.chart.applyOptions({ handleScroll: false, handleScale: false });      // 끄는 동안 차트는 고정
+  }, true);
+  window.addEventListener("pointermove", (e) => {
+    const g = draw.drag;
+    if (!g || g.id !== e.pointerId || draw.container !== cont) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 4) return;
+    if (!g.moved) { g.moved = true; closeDrawPop(); }
+    const q = at(e), it = g.it, f = g.from, n = draw.candles.length;
+    if (g.part !== "all") {
+      const pt = pointFromParam(q), other = g.part === "a" ? it.b : it.a;
+      if (pt && pt.t !== other.t) it[g.part] = pt;
     } else {
-      const pts = linePoints(it.type, it.a, it.b) || [];
-      for (let j = 0; j + 1 < pts.length; j++) {
-        const x1 = ts.timeToCoordinate(pts[j].time), y1 = draw.series.priceToCoordinate(pts[j].value);
-        const x2 = ts.timeToCoordinate(pts[j + 1].time), y2 = draw.series.priceToCoordinate(pts[j + 1].value);
-        if ([x1, y1, x2, y2].some((v) => v == null)) continue;
-        d = Math.min(d, distToSeg(param.point.x, param.point.y, x1, y1, x2, y2));
+      const p = draw.series.coordinateToPrice(q.point.y);
+      if (p == null || q.logical == null) return;
+      const mv = (v) => Number((drawIsLog() && g.p0 > 0 && p > 0 ? v * (p / g.p0) : v + (p - g.p0)).toPrecision(8));
+      if (it.type === "hline") it.a = { t: f.a.t, p: mv(f.a.p) };
+      else {
+        const ids = [f.a, f.b].filter(Boolean).map((z) => draw.idx.get(z.t));
+        const k = Math.max(-Math.min(...ids), Math.min(n - 1 - Math.max(...ids), Math.round(q.logical - g.l0)));
+        const sh = (z) => ({ t: draw.candles[draw.idx.get(z.t) + k].time, p: mv(z.p) });
+        it.a = isTag(it) ? tagPoint(sh(f.a)) : sh(f.a);
+        if (f.b) it.b = sh(f.b);
       }
     }
-    if (d < bestD) { bestD = d; best = k; }
+    updateDrawItem(it);
   });
-  if (best >= 0) {
-    removeDrawObj(draw.items[best]);
-    draw.items.splice(best, 1);
+  const end = (e) => {
+    const g = draw.drag;
+    if (!g || g.id !== e.pointerId || draw.container !== cont) return;
+    draw.drag = null;
+    draw.chart.applyOptions({ handleScroll: true, handleScale: true });
+    if (!g.moved) return;
+    draw.dragEnd = Date.now();
+    pushHistory(g.snap);
     saveDrawings();
-    redrawIfNeeded();
-    setDrawHint(`선을 지웠습니다 · 남은 선 ${draw.items.length}개 (Esc 종료)`);
-  }
+    selectDrawing(g.it, at(e).point);
+  };
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 
 function onDrawClick(param) {
-  if (!draw.tool) return;
   const snap = { point: param && param.point ? { ...param.point } : null, logical: param ? param.logical : null };
   setTimeout(() => handleDrawClick(snap), 0);
 }
 
 function handleDrawClick(param) {
-  if (!draw.tool) return;
-  if (draw.tool === "erase") { eraseAt(param); return; }
-  const pt = pointFromParam(param);
+  if (!draw.tool) {
+    if (!param.point || Date.now() - draw.dragEnd < 250) return;
+    const it = hitDrawing(param.point);
+    if (it) { selectDrawing(it, param.point); return; }
+    const had = draw.sel || draw.pop;
+    deselectDrawing();
+    const ln = hitAutoLine(param.point);
+    if (ln) selectAutoLine(ln, param.point);
+    else if (had) setDrawHint(drawCountHint());
+    return;
+  }
+  if (draw.tool === "erase") {
+    const it = param.point && hitDrawing(param.point);
+    if (it) { deleteDrawing(it); setDrawHint(`지웠습니다 · 남은 것 ${draw.items.length}개 (Esc 종료)`); }
+    return;
+  }
+  const pt = pointFromParam(param, draw.tool !== "text" && !DRAW_TAG[draw.tool]);
   if (!pt) return;
+  if (DRAW_TAG[draw.tool]) {      // 태그는 도구를 켜 둔 채 계속 찍음
+    addDrawing({ type: draw.tool, a: tagPoint(pt), b: null, color: DRAW_TAG[draw.tool].color });
+    return;
+  }
+  if (draw.tool === "text") {
+    setDrawTool(null);
+    setDrawHint("글씨를 쓰고 Enter를 누르세요");
+    openTextInput(param.point, "", (v) => {
+      addDrawing({ type: "text", a: pt, b: null, color: draw.color, text: v, size: 14 });
+      setDrawHint(drawCountHint());
+    });
+    return;
+  }
   if (draw.tool === "hline") {
-    const it = { type: "hline", a: pt, b: null, color: draw.color };
-    if (renderDrawItem(it)) { draw.items.push(it); saveDrawings(); }
+    addDrawing({ type: "hline", a: pt, b: null, color: draw.color });
     setDrawTool(null);
     return;
   }
@@ -1165,8 +1565,7 @@ function handleDrawClick(param) {
     setDrawHint("같은 날짜입니다 — 다른 날짜를 클릭하세요");
     return;
   }
-  const it = { type: draw.tool, a: draw.first, b: pt, color: draw.color };
-  if (renderDrawItem(it)) { draw.items.push(it); saveDrawings(); }
+  addDrawing({ type: draw.tool, a: draw.first, b: pt, color: draw.color });
   setDrawTool(null);
 }
 
@@ -1191,40 +1590,127 @@ function onDrawMove(param) {
   });
 }
 
+// 마지막 작업(긋기·옮기기·색·글·지우기) 되돌리기
 function undoDrawing() {
-  const it = draw.items.pop();
-  if (!it) return;
-  removeDrawObj(it);
-  saveDrawings();
+  const h = draw.hist[draw.symbol];
   setDrawTool(null);
+  deselectDrawing();
+  if (!h || !h.length) { setDrawHint("되돌릴 작업이 없습니다"); return; }
+  const list = h.pop();
+  draw.items.forEach(removeDrawObj);
+  draw.items.length = 0;
+  draw.hidden.length = 0;
+  list.forEach((it) => (renderDrawItem(it) ? draw.items : draw.hidden).push(it));
+  saveDrawings();
+  refreshDrawLayer();
   redrawIfNeeded();
+  setDrawHint("마지막 작업을 되돌렸습니다");
+}
+
+// ---------- 스크린샷 저장·복사 ----------
+function shotTitle() {
+  if (draw.bar && draw.bar.id === "futDrawBar") return $("futChartTitle").textContent.trim();
+  return `${$("chartAssetName").textContent} · ${$("chartAssetMeta").textContent}`;
+}
+// 제목 + 지금 보이는 차트(선·글씨·태그 포함) + 매매 테스트 결과를 한 장으로
+function makeChartShot() {
+  deselectDrawing();
+  const base = draw.chart.takeScreenshot(), k = window.devicePixelRatio || 1;
+  const W = base.width / k, H = base.height / k, top = 46;
+  const { tags, out, pos } = tagTrades(), foot = tags.length ? 32 : 0;
+  const cv = document.createElement("canvas");
+  cv.width = base.width; cv.height = Math.round((H + top + foot) * k);
+  const g = cv.getContext("2d");
+  g.fillStyle = "#0d121a"; g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(base, 0, Math.round(top * k));
+  g.scale(k, k);
+  g.save(); g.translate(0, top);
+  if (draw.prim) draw.prim.paint(g, draw.chart.timeScale().width(), H - draw.chart.timeScale().height());
+  g.restore();
+  const r = draw.chart.timeScale().getVisibleRange();
+  const day = (t) => (typeof t === "number" ? new Date(t * 1000).toISOString().slice(0, 10) : typeof t === "string" ? t : `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`);
+  g.textBaseline = "middle"; g.textAlign = "left";
+  g.fillStyle = "#e2e8f0"; g.font = `700 14px ${DRAW_FONT}`; g.fillText(shotTitle(), 12, 15, W - 24);
+  g.fillStyle = "#8896aa"; g.font = `500 11.5px ${DRAW_FONT}`; g.fillText(r ? `${day(r.from)} ~ ${day(r.to)}` : "", 12, 34, W - 24);
+  if (foot) {
+    const sum = out.reduce((x, y) => x + y.r, 0), win = out.filter((z) => z.r > 0).length;
+    g.fillStyle = "#e2e8f0"; g.font = `600 12.5px ${DRAW_FONT}`;
+    g.fillText(`내 매매 테스트 · 끝난 매매 ${out.length}번${out.length ? ` · 이긴 것 ${win}번 · 합계 ${sum > 0 ? "+" : ""}${sum.toFixed(2)}% (비용 빼기 전)` : ""}${pos ? " · 보유 중 1건" : ""}`, 12, top + H + foot / 2, W - 24);
+  }
+  return cv;
+}
+function shotBlob() {
+  const cv = makeChartShot();
+  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("그림을 만들지 못했습니다"))), "image/png"));
+}
+async function saveChartShot() {
+  if (!draw.chart) return;
+  try {
+    const d = new Date(), z = (v) => String(v).padStart(2, "0");
+    const name = `${shotTitle().replace(/[^\p{L}\p{N}=-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0, 60)}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+    const url = URL.createObjectURL(await shotBlob()), a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    setDrawHint("📷 차트 그림을 내려받았습니다 (다운로드 폴더)");
+  } catch (e) { setDrawHint(`그림 저장에 실패했습니다: ${e.message}`); }
+}
+async function copyChartShot() {
+  if (!draw.chart) return;
+  if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
+    setDrawHint("이 브라우저는 그림 복사를 지원하지 않습니다 · 📷 그림 저장을 눌러 주세요");
+    return;
+  }
+  try {
+    // 사파리는 누른 순간 바로 복사를 시작해야 하므로 그림을 기다리지 않고 약속(Promise)째 넘김
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": shotBlob() })]);
+    setDrawHint("📋 복사했습니다 · 카톡·문서에 붙여넣기(Ctrl/Cmd+V) 하세요");
+  } catch (e) { console.warn("그림 복사 실패", e); setDrawHint("복사하지 못했습니다 · 📷 그림 저장을 눌러 주세요"); }
 }
 
 function clearAllDrawings() {
     if (!draw.items.length) return;
-    if (!confirm(`이 종목에 그린 선 ${draw.items.length}개를 모두 지울까요?`)) return;
+    if (!confirm(`이 종목에 그린 선·글씨·매매 태그 ${draw.items.length}개를 모두 지울까요?`)) return;
+    pushHistory();
+    deselectDrawing();
     draw.items.forEach(removeDrawObj);
     draw.items.length = 0;
     draw.hidden.length = 0;
     saveDrawings();
     setDrawTool(null);
+    refreshDrawLayer();
     redrawIfNeeded();
+}
+
+// 선·글씨 색 바꾸기 (편집 창과 도구 막대가 함께 사용)
+function recolorDrawing(it, color) {
+  if (it.color === color) return;
+  pushHistory();
+  it.color = color;
+  updateDrawItem(it);
+  saveDrawings();
+  if (draw.pop) draw.pop.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("active", b.dataset.c === color));
 }
 
 function setupDrawing() {
   document.querySelectorAll(".draw-bar").forEach((bar) => {
+    bar.querySelector(".draw-colors").innerHTML = DRAW_COLORS.map(([c, n]) =>
+      `<button class="draw-color${c === draw.color ? " active" : ""}" data-color="${c}" style="background:${c}" title="${n}" aria-label="${n}"></button>`).join("");
     bar.addEventListener("click", (e) => {
       // 이 막대의 차트로 대상 맞추기
       if (bar.id === "futDrawBar" && draw.ctxFut && draw.bar !== bar) reattachDrawings("futures");
       if (bar.id === "drawBar" && draw.ctxStock && draw.bar !== bar) reattachDrawings("stock");
       const btn = e.target.closest(".draw-btn[data-tool]");
       if (btn) { setDrawTool(draw.tool === btn.dataset.tool ? null : btn.dataset.tool); return; }
+      if (e.target.closest(".draw-shot")) { saveChartShot(); return; }
+      if (e.target.closest(".draw-copy")) { copyChartShot(); return; }
       if (e.target.closest(".draw-undo")) { undoDrawing(); return; }
       if (e.target.closest(".draw-clear")) { clearAllDrawings(); return; }
       const col = e.target.closest(".draw-color");
       if (col) {
         draw.color = col.dataset.color;
-        document.querySelectorAll(".draw-color").forEach((b) => b.classList.toggle("active", b.dataset.color === draw.color));
+        document.querySelectorAll(".draw-bar .draw-color").forEach((b) => b.classList.toggle("active", b.dataset.color === draw.color));
+        if (draw.sel && !isTag(draw.sel)) recolorDrawing(draw.sel, draw.color);      // 선택한 선이 있으면 그 선도 바꿈
       }
     });
   });
@@ -1233,6 +1719,8 @@ function setupDrawing() {
     if (tag === "input" || tag === "select" || tag === "textarea") return;
     if (!$("tab-chart")?.classList.contains("active") && !$("tab-futures")?.classList.contains("active")) return;
     if (e.key === "Escape" && draw.tool) { e.stopImmediatePropagation(); setDrawTool(null); return; }
+    if (e.key === "Escape" && (draw.sel || draw.pop)) { e.stopImmediatePropagation(); deselectDrawing(); setDrawHint(drawCountHint()); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && draw.sel) { e.preventDefault(); deleteDrawing(draw.sel); setDrawHint("지웠습니다 · ↶ 되돌리기로 살릴 수 있습니다"); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); undoDrawing(); }
   }, true);
 }
@@ -2776,7 +3264,8 @@ function futSetupTimer() {
   clearInterval(fut.timer);
   if ($("futAutoRefresh") && $("futAutoRefresh").checked) {
     fut.timer = setInterval(() => {
-      if ($("tab-futures").classList.contains("active")) loadFutures(true);
+      const busy = draw.tool || draw.sel || draw.pop || draw.drag;      // 선을 고치거나 글씨를 쓰는 중에는 새로 그리지 않음
+      if ($("tab-futures").classList.contains("active") && !busy) loadFutures(true);
     }, 5 * 60 * 1000);
   }
 }
@@ -3194,6 +3683,22 @@ async function renderFutDetail() {
     .join("");
 }
 
+// 눌러서 숨긴 자동 추세선 (종목·봉마다 이 브라우저에 기억)
+const FUT_HIDE_KEY = "fut_hidden_lines_v1";
+function futHiddenAll() { try { return JSON.parse(localStorage.getItem(FUT_HIDE_KEY) || "{}"); } catch { return {}; } }
+function futHiddenLines(id) { return futHiddenAll()[id] || []; }
+function futSetHiddenLines(id, list) {
+  const all = futHiddenAll();
+  if (list.length) all[id] = [...new Set(list)]; else delete all[id];
+  localStorage.setItem(FUT_HIDE_KEY, JSON.stringify(all));
+  futShowHiddenBtn(id);
+}
+function futShowHiddenBtn(id) {
+  const n = futHiddenLines(id).length;
+  $("futShowAuto").style.display = n ? "" : "none";
+  $("futShowAuto").textContent = `👁 숨긴 자동선 ${n}개 보이기`;
+}
+
 function drawFutChart(cd) {
   const el = $("futChart");
   if (fut.chart) { try { fut.chart.remove(); } catch {} }
@@ -3215,7 +3720,20 @@ function drawFutChart(cd) {
   line(cd.ma20, "#2962ff");
   line(cd.ma60, "#ff9800", 1);
   line(cd.ma200, "#00897b");
-  (cd.trendlines || []).forEach((t) => line(t.points, t.color, t.width || 2, !!t.dashed));
+  // 자동 추세선 (눌러서 숨긴 선은 빼고)
+  const drawId = `FUT_${fut.sel}_${fut.iv}`, hid = futHiddenLines(drawId), auto = [];
+  (cd.trendlines || []).forEach((t) => {
+    const name = t.label.replace(/ \(닿음.*$/, "");
+    if (hid.includes(name)) return;
+    const s = fut.chart.addLineSeries({ color: t.color, lineWidth: t.width || 2, lineStyle: t.dashed ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    s.setData(t.points || []);
+    let on = true;
+    auto.push({
+      label: t.label, color: t.color, points: t.points || [], visible: () => on, back: "숨겼습니다 · \"숨긴 자동선 보이기\"를 누르면 다시 나옵니다",
+      hide: () => { on = false; s.applyOptions({ visible: false }); futSetHiddenLines(drawId, [...futHiddenLines(drawId), name]); },
+    });
+  });
+  futShowHiddenBtn(drawId);
   // 신호 표시는 100일 안쪽으로 볼 때만 (넓게 보면 글자가 겹쳐 가격을 가림)
   if ((cd.markers || []).length) {
     let on = null;
@@ -3224,7 +3742,7 @@ function drawFutChart(cd) {
       if (want !== on) { on = want; cs.setMarkers(want ? cd.markers : []); fut.marksOn = want; }
     });
   }
-  attachDrawings(`FUT_${fut.sel}_${fut.iv}`, cd.candles || [], cs, {
+  attachDrawings(drawId, cd.candles || [], cs, { auto,
     chart: fut.chart, bar: $("futDrawBar"), container: el, log: false, kind: "futures", redraw: () => drawFutChart(cd),
   });
   const cds = cd.candles || [];
@@ -3300,6 +3818,11 @@ function setupFutures() {
     }
   });
   $("futReloadBtn").addEventListener("click", () => loadFutures(true));
+  $("futShowAuto").addEventListener("click", () => {
+    futSetHiddenLines(`FUT_${fut.sel}_${fut.iv}`, []);
+    const it = fut.data && (fut.data.items || []).find((x) => x.code === fut.sel);
+    if (it && fut.charts[it.code]) futShowChart(it);
+  });
   $("futAutoRefresh").addEventListener("change", futSetupTimer);
   $("futIntervalGroup").addEventListener("click", (e) => {
     const b = e.target.closest(".seg-btn");
